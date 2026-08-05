@@ -1,0 +1,10 @@
+<html>
+    <body>
+        <h1>Legislações</h1>
+        {% for leg in legislacoes %}
+            <h2>{{ leg.nome }}</h2>
+            <p>Código: {{ leg.codigo }}</p>
+            <hr>
+        {% endfor %}
+    </body>
+</html>

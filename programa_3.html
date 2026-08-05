@@ -1,0 +1,11 @@
+<html>
+    <body>
+        <h1>Funcionários</h1>
+        {% for func in funcionarios %}
+            <h2>{{ func.nome }}</h2>
+            <p>CPF: {{ func.cpf }}</p>
+            <p>E-mail: {{ func.email }}</p>
+            <hr>
+        {% endfor %}
+    </body>
+</html>
