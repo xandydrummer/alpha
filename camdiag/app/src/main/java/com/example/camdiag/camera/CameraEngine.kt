@@ -60,6 +60,12 @@ class CameraEngine(private val context: Context, private val listener: Listener)
     private var pendingApply = false
     private var lastReport = 0L
     private var lastHeal = 0L
+    private var planIndex = 0
+    private var reqIso = -1
+    private var reqExp = -1L
+    private var reqAt = 0L
+    private var recoveries = 0
+    private var lastRecovery = 0L
 
     private val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
     private val thread = HandlerThread("camdiag-camera").apply { start() }
@@ -289,6 +295,7 @@ class CameraEngine(private val context: Context, private val listener: Listener)
             return
         }
         val (name, surfaces) = options[index]
+        planIndex = index
         inSession = surfaces
         try {
             cam.createCaptureSession(surfaces, object : CameraCaptureSession.StateCallback() {
@@ -308,6 +315,15 @@ class CameraEngine(private val context: Context, private val listener: Listener)
         }
     }
 
+    /** Recria só a sessão (sem reabrir a câmera), o mesmo efeito que voltar do diagnóstico. */
+    private fun recreateSession() {
+        val cam = device ?: return
+        try { session?.close() } catch (e: Exception) { }
+        session = null
+        inSession = emptyList()
+        createSession(cam, planIndex)
+    }
+
     private fun startRepeating() {
         val cam = device ?: return
         val s = session ?: return
@@ -317,6 +333,14 @@ class CameraEngine(private val context: Context, private val listener: Listener)
             b.addTarget(p)
             yuv?.surface?.let { if (inSession.contains(it)) b.addTarget(it) }
             applySettings(b, settings)
+            val c = caps
+            if (settings.manualExposure && c != null) {
+                reqIso = settings.iso.coerceIn(c.isoRange.lower, c.isoRange.upper)
+                reqExp = settings.exposureNs.coerceIn(c.expRange.lower, c.expRange.upper)
+                reqAt = System.currentTimeMillis()
+            } else {
+                reqIso = -1
+            }
             s.setRepeatingRequest(b.build(), resultCallback, handler)
         } catch (e: Exception) {
             listener.onError("Preview: ${e.message}")
@@ -374,6 +398,20 @@ class CameraEngine(private val context: Context, private val listener: Listener)
             if (now - lastReport > 150 && iso != null && exp != null && ae != null) {
                 lastReport = now
                 listener.onApplied(iso, exp, ae)
+            }
+            // Verifica se o valor pedido foi aplicado. Se não foi depois de 600 ms, recria a sessão (até 3 vezes).
+            if (reqIso > 0 && iso != null && exp != null) {
+                val isoTol = maxOf(5, reqIso / 10)
+                val expTol = reqExp / 10 + 1000L
+                val applied = kotlin.math.abs(iso - reqIso) <= isoTol && kotlin.math.abs(exp - reqExp) <= expTol
+                if (applied) {
+                    recoveries = 0
+                } else if (now - reqAt > 600 && now - lastRecovery > 3000 && recoveries < 3) {
+                    lastRecovery = now
+                    recoveries++
+                    reqIso = -1
+                    handler.post { recreateSession() }
+                }
             }
             // Se o sensor voltou sozinho para o automático, reenvia o manual (no máximo a cada 500 ms).
             if (settings.manualExposure && ae == CameraMetadata.CONTROL_AE_MODE_ON && now - lastHeal > 500) {
