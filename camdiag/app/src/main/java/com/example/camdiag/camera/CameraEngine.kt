@@ -431,7 +431,9 @@ class CameraEngine(private val context: Context, private val listener: Listener)
         val expRange: Range<Long> = c.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
             ?: Range(125_000L, 1_000_000_000L)
         val evRange: Range<Int> = c.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE) ?: Range(0, 0)
-        val evStep: Float = c.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)?.floatValue() ?: 0.5f
+        val evStep: Float = c.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)?.let { r ->
+            if (r.denominator != 0) r.numerator.toFloat() / r.denominator else 0.5f
+        } ?: 0.5f
         val minFocus: Float = c.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
         val awb = c.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)
             ?: intArrayOf(CameraMetadata.CONTROL_AWB_MODE_AUTO)
