@@ -53,10 +53,12 @@ class CameraEngine(private val context: Context, private val listener: Listener)
         fun onHistogram(bins: IntArray)
         fun onMessage(text: String)
         fun onError(text: String)
-        fun onApplied(iso: Int, exposureNs: Long)
+        fun onApplied(iso: Int, exposureNs: Long, aeMode: Int)
     }
 
-    private var frameCount = 0
+    private var pendingApply = false
+    private var lastReport = 0L
+    private var lastHeal = 0L
 
     private val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
     private val thread = HandlerThread("camdiag-camera").apply { start() }
@@ -145,10 +147,17 @@ class CameraEngine(private val context: Context, private val listener: Listener)
         io.shutdown()
     }
 
+    /** Junta os ajustes rápidos (arrastar slider) em no máximo um pedido a cada 30 ms. */
     fun setSettings(s: CameraSettings) {
         handler.post {
             settings = s
-            startRepeating()
+            if (!pendingApply) {
+                pendingApply = true
+                handler.postDelayed({
+                    pendingApply = false
+                    startRepeating()
+                }, 30L)
+            }
         }
     }
 
@@ -356,12 +365,18 @@ class CameraEngine(private val context: Context, private val listener: Listener)
         override fun onCaptureCompleted(s: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
             val ts = result.get(CaptureResult.SENSOR_TIMESTAMP) ?: return
             results[ts] = result
-            // Valores que o sensor aplicou de fato, enviados a cada 15 quadros (prova que o ajuste chegou à câmera).
-            frameCount++
-            if (frameCount % 15 == 0) {
-                val iso = result.get(CaptureResult.SENSOR_SENSITIVITY)
-                val exp = result.get(CaptureResult.SENSOR_EXPOSURE_TIME)
-                if (iso != null && exp != null) listener.onApplied(iso, exp)
+            val now = System.currentTimeMillis()
+            val iso = result.get(CaptureResult.SENSOR_SENSITIVITY)
+            val exp = result.get(CaptureResult.SENSOR_EXPOSURE_TIME)
+            val ae = result.get(CaptureResult.CONTROL_AE_MODE)
+            if (now - lastReport > 150 && iso != null && exp != null && ae != null) {
+                lastReport = now
+                listener.onApplied(iso, exp, ae)
+            }
+            // Se o sensor voltou sozinho para o automático, reenvia o manual (no máximo a cada 500 ms).
+            if (settings.manualExposure && ae == CameraMetadata.CONTROL_AE_MODE_ON && now - lastHeal > 500) {
+                lastHeal = now
+                handler.post { startRepeating() }
             }
             if (results.size > 40) {
                 results.keys.sorted().take(results.size - 20).forEach { results.remove(it) }

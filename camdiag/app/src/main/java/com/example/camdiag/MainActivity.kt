@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.hardware.camera2.CameraMetadata
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
@@ -76,8 +77,9 @@ class MainActivity : Activity() {
             status.text = "${status.text.toString().substringBefore(" | ")} | $description"
         }
         override fun onHistogram(bins: IntArray) = runOnUiThread { histogram.update(bins) }
-        override fun onApplied(iso: Int, exposureNs: Long) = runOnUiThread {
-            appliedView.text = "Aplicado: ISO $iso · ${Options.shutterLabel(exposureNs)}"
+        override fun onApplied(iso: Int, exposureNs: Long, aeMode: Int) = runOnUiThread {
+            val mode = if (aeMode == CameraMetadata.CONTROL_AE_MODE_OFF) "manual" else "automático"
+            appliedView.text = "Aplicado: ISO $iso · ${Options.shutterLabel(exposureNs)} · $mode"
         }
         override fun onMessage(text: String) = runOnUiThread { toast(text) }
         override fun onError(text: String) = runOnUiThread {
