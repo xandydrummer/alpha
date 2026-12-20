@@ -22,10 +22,10 @@ class MainActivity : Activity() {
 
         report = buildReport()
 
-        val text = TextView(this).apply {
+        val reportView = TextView(this).apply {
             textSize = 13f
             setTextIsSelectable(true)
-            text = report
+            this.text = report
         }
 
         val shareButton = Button(this).apply {
@@ -37,7 +37,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 32, 32, 32)
             addView(shareButton)
-            addView(text, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            addView(reportView, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
 
         setContentView(ScrollView(this).apply { addView(content) })
