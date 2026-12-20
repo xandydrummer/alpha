@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
@@ -56,6 +57,9 @@ class MainActivity : Activity() {
     private lateinit var focusBar: SeekBar
     private lateinit var rawButton: Button
     private lateinit var bothButton: Button
+
+    private lateinit var shutterButton: Button
+    private var captureFormat = CaptureFormat.JPEG
 
     private var settings = CameraSettings()
     private var caps: Capabilities? = null
@@ -262,6 +266,32 @@ class MainActivity : Activity() {
                 setMargins(dp(8), dp(8), dp(8), dp(8))
             }
         )
+        val shutterBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val formatSpin = spinner(listOf("JPEG", "RAW", "JPEG+RAW")) { pos ->
+            captureFormat = CaptureFormat.values()[pos]
+        }
+        shutterButton = Button(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.WHITE)
+                setStroke(dp(4), Color.GRAY)
+            }
+            setOnClickListener { engine.capture(captureFormat) }
+        }
+        shutterBar.addView(formatSpin, LinearLayout.LayoutParams(dp(130), LinearLayout.LayoutParams.WRAP_CONTENT))
+        shutterBar.addView(shutterButton, LinearLayout.LayoutParams(dp(72), dp(72)).apply { leftMargin = dp(12) })
+        previewFrame.addView(
+            shutterBar,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            ).apply { setMargins(dp(8), dp(8), dp(8), dp(12)) }
+        )
+
         root.addView(previewFrame, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 3f))
 
         val panel = LinearLayout(this).apply {
