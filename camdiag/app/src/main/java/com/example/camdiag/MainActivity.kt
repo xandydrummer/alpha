@@ -41,6 +41,7 @@ class MainActivity : Activity() {
     private lateinit var surfaceView: AspectSurfaceView
     private lateinit var histogram: HistogramView
     private lateinit var status: TextView
+    private lateinit var appliedView: TextView
 
     private lateinit var presetSpin: Spinner
     private lateinit var cameraSpin: Spinner
@@ -75,6 +76,9 @@ class MainActivity : Activity() {
             status.text = "${status.text.toString().substringBefore(" | ")} | $description"
         }
         override fun onHistogram(bins: IntArray) = runOnUiThread { histogram.update(bins) }
+        override fun onApplied(iso: Int, exposureNs: Long) = runOnUiThread {
+            appliedView.text = "Aplicado: ISO $iso · ${Options.shutterLabel(exposureNs)}"
+        }
         override fun onMessage(text: String) = runOnUiThread { toast(text) }
         override fun onError(text: String) = runOnUiThread {
             status.text = "Erro: $text"
@@ -189,9 +193,6 @@ class MainActivity : Activity() {
         if (afBox.isChecked != settings.autoFocus) afBox.isChecked = settings.autoFocus
 
         val manual = settings.manualExposure
-        isoBar.isEnabled = manual
-        shutBar.isEnabled = manual
-        evBar.isEnabled = !manual
         focusBar.isEnabled = !settings.autoFocus
 
         isoBar.progress = nearestIso(settings.iso)
@@ -266,6 +267,20 @@ class MainActivity : Activity() {
                 setMargins(dp(8), dp(8), dp(8), dp(8))
             }
         )
+        appliedView = TextView(this).apply {
+            setTextColor(Color.YELLOW)
+            textSize = 12f
+            setBackgroundColor(Color.argb(150, 0, 0, 0))
+            setPadding(dp(6), dp(3), dp(6), dp(3))
+            text = "Aplicado: aguardando câmera"
+        }
+        previewFrame.addView(
+            appliedView,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply {
+                setMargins(dp(8), dp(40), dp(8), dp(8))
+            }
+        )
+
         val shutterBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -329,7 +344,7 @@ class MainActivity : Activity() {
         panel.addView(isoLabel)
         isoBar = seek(0) { p ->
             val v = isoOptions.getOrElse(p) { settings.iso }
-            update(settings.copy(iso = v))
+            update(settings.copy(iso = v, manualExposure = true))
         }
         panel.addView(isoBar)
 
@@ -337,13 +352,13 @@ class MainActivity : Activity() {
         panel.addView(shutLabel)
         shutBar = seek(0) { p ->
             val v = shutterOptions.getOrElse(p) { settings.exposureNs }
-            update(settings.copy(exposureNs = v))
+            update(settings.copy(exposureNs = v, manualExposure = true))
         }
         panel.addView(shutBar)
 
         evLabel = label("Compensação EV")
         panel.addView(evLabel)
-        evBar = seek(12) { p -> update(settings.copy(evStops = (p - 6) * 0.5f)) }
+        evBar = seek(12) { p -> update(settings.copy(evStops = (p - 6) * 0.5f, manualExposure = false)) }
         panel.addView(evBar)
 
         panel.addView(label("Balanço de branco"))

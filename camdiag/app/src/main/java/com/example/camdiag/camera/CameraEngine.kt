@@ -53,7 +53,10 @@ class CameraEngine(private val context: Context, private val listener: Listener)
         fun onHistogram(bins: IntArray)
         fun onMessage(text: String)
         fun onError(text: String)
+        fun onApplied(iso: Int, exposureNs: Long)
     }
+
+    private var frameCount = 0
 
     private val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
     private val thread = HandlerThread("camdiag-camera").apply { start() }
@@ -353,6 +356,13 @@ class CameraEngine(private val context: Context, private val listener: Listener)
         override fun onCaptureCompleted(s: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
             val ts = result.get(CaptureResult.SENSOR_TIMESTAMP) ?: return
             results[ts] = result
+            // Valores que o sensor aplicou de fato, enviados a cada 15 quadros (prova que o ajuste chegou à câmera).
+            frameCount++
+            if (frameCount % 15 == 0) {
+                val iso = result.get(CaptureResult.SENSOR_SENSITIVITY)
+                val exp = result.get(CaptureResult.SENSOR_EXPOSURE_TIME)
+                if (iso != null && exp != null) listener.onApplied(iso, exp)
+            }
             if (results.size > 40) {
                 results.keys.sorted().take(results.size - 20).forEach { results.remove(it) }
             }
