@@ -66,6 +66,9 @@ class CameraEngine(private val context: Context, private val listener: Listener)
     private var reqAt = 0L
     private var recoveries = 0
     private var lastRecovery = 0L
+    private var reopenPending = false
+    private var pendingFormat: CaptureFormat? = null
+    private var planName = ""
 
     private val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
     private val thread = HandlerThread("camdiag-camera").apply { start() }
@@ -142,6 +145,8 @@ class CameraEngine(private val context: Context, private val listener: Listener)
     fun stop() {
         handler.post {
             generation++
+            pendingFormat = null
+            reopenPending = false
             closeInternal()
         }
     }
@@ -168,6 +173,7 @@ class CameraEngine(private val context: Context, private val listener: Listener)
             // O sensor deste aparelho só aplica ajustes de verdade ao reabrir a câmera.
             // Então, depois de soltar o slider, reabre a câmera com os ajustes novos.
             if (session != null) {
+                reopenPending = true
                 handler.removeCallbacks(reopenRunnable)
                 handler.postDelayed(reopenRunnable, 350L)
             }
@@ -177,13 +183,26 @@ class CameraEngine(private val context: Context, private val listener: Listener)
     private val reopenRunnable = Runnable {
         val id = openId ?: return@Runnable
         val s = preview ?: return@Runnable
+        reopenPending = false
         generation++
         val gen = generation
         closeInternal()
         handler.postDelayed({ if (gen == generation) doOpen(id, s, displayDeg) }, 300L)
     }
 
+    /** Se a câmera estiver reabrindo, guarda o disparo e executa quando a sessão estiver pronta. */
     fun capture(format: CaptureFormat) {
+        handler.post {
+            if (reopenPending || device == null || session == null) {
+                pendingFormat = format
+                listener.onMessage("Aguardando a câmera para disparar...")
+                return@post
+            }
+            doCapture(format)
+        }
+    }
+
+    private fun doCapture(format: CaptureFormat) {
         handler.post {
             val cam = device
             val s = session
@@ -200,7 +219,7 @@ class CameraEngine(private val context: Context, private val listener: Listener)
                 return@post
             }
             if (wantRaw && (rSurf == null || !inSession.contains(rSurf))) {
-                listener.onError("RAW indisponível nesta sessão")
+                listener.onError("RAW indisponível (sessão atual: $planName)")
                 return@post
             }
             try {
@@ -311,6 +330,7 @@ class CameraEngine(private val context: Context, private val listener: Listener)
         }
         val (name, surfaces) = options[index]
         planIndex = index
+        planName = name
         inSession = surfaces
         try {
             cam.createCaptureSession(surfaces, object : CameraCaptureSession.StateCallback() {
@@ -318,6 +338,10 @@ class CameraEngine(private val context: Context, private val listener: Listener)
                     session = s
                     listener.onStreams(name)
                     startRepeating()
+                    pendingFormat?.let { f ->
+                        pendingFormat = null
+                        handler.postDelayed({ doCapture(f) }, 250L)
+                    }
                 }
 
                 override fun onConfigureFailed(s: CameraCaptureSession) {
