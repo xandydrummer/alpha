@@ -38,7 +38,8 @@ data class Capabilities(
     val previewSize: Size,
     val jpegSize: Size,
     val rawSize: Size?,
-    val analysisSize: Size
+    val analysisSize: Size,
+    val fpsRange: Range<Int>
 )
 
 /**
@@ -347,6 +348,7 @@ class CameraEngine(private val context: Context, private val listener: Listener)
             b.set(CaptureRequest.LENS_FOCUS_DISTANCE, s.focusFraction.coerceIn(0f, 1f) * c.minFocus)
         }
 
+        b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, c.fpsRange)
         if (c.awbModes.contains(s.awbMode)) {
             b.set(CaptureRequest.CONTROL_AWB_MODE, s.awbMode)
         }
@@ -511,6 +513,11 @@ class CameraEngine(private val context: Context, private val listener: Listener)
         val awb = c.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)
             ?: intArrayOf(CameraMetadata.CONTROL_AWB_MODE_AUTO)
         val orientation = c.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+        // Maior taxa de quadros até 30 fps: quadros mais curtos encurtam o atraso até o sensor aplicar o ajuste.
+        val fpsRanges = c.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+        val fps: Range<Int> = fpsRanges?.filter { it.upper <= 30 }?.maxByOrNull { it.upper * 100 + it.lower }
+            ?: fpsRanges?.maxByOrNull { it.upper }
+            ?: Range(15, 30)
 
         val previewS = pickSize(map?.getOutputSizes(SurfaceHolder::class.java), 1440, 4.0 / 3) ?: Size(1440, 1080)
         val jpegS = pickSize(map?.getOutputSizes(ImageFormat.JPEG), Int.MAX_VALUE) ?: Size(3264, 2448)
@@ -532,7 +539,8 @@ class CameraEngine(private val context: Context, private val listener: Listener)
             previewSize = previewS,
             jpegSize = jpegS,
             rawSize = rawS,
-            analysisSize = analysisS
+            analysisSize = analysisS,
+            fpsRange = fps
         )
     }
 
