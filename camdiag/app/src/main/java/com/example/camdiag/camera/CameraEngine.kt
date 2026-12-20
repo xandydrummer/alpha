@@ -165,7 +165,22 @@ class CameraEngine(private val context: Context, private val listener: Listener)
                     startRepeating()
                 }, 30L)
             }
+            // O sensor deste aparelho só aplica ajustes de verdade ao reabrir a câmera.
+            // Então, depois de soltar o slider, reabre a câmera com os ajustes novos.
+            if (session != null) {
+                handler.removeCallbacks(reopenRunnable)
+                handler.postDelayed(reopenRunnable, 350L)
+            }
         }
+    }
+
+    private val reopenRunnable = Runnable {
+        val id = openId ?: return@Runnable
+        val s = preview ?: return@Runnable
+        generation++
+        val gen = generation
+        closeInternal()
+        handler.postDelayed({ if (gen == generation) doOpen(id, s, displayDeg) }, 300L)
     }
 
     fun capture(format: CaptureFormat) {
