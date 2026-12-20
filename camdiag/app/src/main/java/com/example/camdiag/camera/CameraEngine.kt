@@ -73,6 +73,9 @@ class CameraEngine(private val context: Context, private val listener: Listener)
     private var settings = CameraSettings()
     private var sensorOrientation = 90
     private var displayDeg = 0
+    private var openId: String? = null
+    private var generation = 0
+    private var retries = 0
 
     companion object {
         fun backCameras(context: Context): List<String> {
@@ -110,14 +113,25 @@ class CameraEngine(private val context: Context, private val listener: Listener)
 
     fun open(id: String, surface: Surface, displayDegrees: Int) {
         handler.post {
+            // Já está aberta (ou abrindo) esta mesma câmera: não abre de novo, senão o sistema derruba a anterior.
+            if (openId == id) {
+                displayDeg = displayDegrees
+                return@post
+            }
             val hadCamera = device != null || session != null
+            generation++
+            val gen = generation
+            retries = 0
             closeInternal()
-            handler.postDelayed({ doOpen(id, surface, displayDegrees) }, if (hadCamera) 400L else 0L)
+            handler.postDelayed({ if (gen == generation) doOpen(id, surface, displayDegrees) }, if (hadCamera) 500L else 0L)
         }
     }
 
     fun stop() {
-        handler.post { closeInternal() }
+        handler.post {
+            generation++
+            closeInternal()
+        }
     }
 
     fun release() {
@@ -173,6 +187,7 @@ class CameraEngine(private val context: Context, private val listener: Listener)
 
     private fun doOpen(id: String, surface: Surface, displayDegrees: Int) {
         try {
+            openId = id
             val c = manager.getCameraCharacteristics(id)
             chars = c
             displayDeg = displayDegrees
@@ -184,27 +199,60 @@ class CameraEngine(private val context: Context, private val listener: Listener)
             listener.onCapabilities(built)
             manager.openCamera(id, deviceCallback, handler)
         } catch (e: Exception) {
+            openId = null
             listener.onError("Abrir câmera: ${e.message}")
         }
     }
 
     private val deviceCallback = object : CameraDevice.StateCallback() {
         override fun onOpened(camera: CameraDevice) {
+            if (openId == null) {
+                // Foi parada enquanto abria: fecha sem usar.
+                camera.close()
+                return
+            }
             device = camera
+            retries = 0
             createSession(camera, 0)
         }
 
         override fun onDisconnected(camera: CameraDevice) {
-            camera.close()
-            device = null
-            listener.onError("Câmera desconectada")
+            handleLoss(camera, "Câmera desconectada pelo sistema")
         }
 
         override fun onError(camera: CameraDevice, error: Int) {
-            camera.close()
-            device = null
-            listener.onError("Erro da câmera (código $error)")
+            handleLoss(camera, "Erro da câmera: ${errorName(error)}")
         }
+    }
+
+    /** Eventos de câmera antiga são ignorados. Em queda real, tenta reabrir até 2 vezes antes de avisar. */
+    private fun handleLoss(camera: CameraDevice, message: String) {
+        val isCurrent = camera === device
+        try { camera.close() } catch (e: Exception) { }
+        if (!isCurrent && device != null) return
+        device = null
+        session = null
+        inSession = emptyList()
+        val id = openId
+        openId = null
+        val s = preview
+        if (id != null && s != null && retries < 2) {
+            retries++
+            listener.onMessage("$message. Reabrindo (${retries}/2)...")
+            val gen = generation
+            handler.postDelayed({ if (gen == generation) doOpen(id, s, displayDeg) }, 1000L)
+        } else {
+            listener.onError(message)
+        }
+    }
+
+    private fun errorName(code: Int): String = when (code) {
+        CameraDevice.StateCallback.ERROR_CAMERA_IN_USE -> "câmera em uso por outro app (código 1)"
+        CameraDevice.StateCallback.ERROR_MAX_CAMERAS_IN_USE -> "limite de câmeras abertas (código 2)"
+        CameraDevice.StateCallback.ERROR_CAMERA_DISABLED -> "câmera desativada pela política do aparelho (código 3)"
+        CameraDevice.StateCallback.ERROR_CAMERA_DEVICE -> "falha no hardware da câmera (código 4)"
+        CameraDevice.StateCallback.ERROR_CAMERA_SERVICE -> "falha no serviço de câmera (código 5)"
+        else -> "código $code"
     }
 
     /** Ordem de tentativa: do mais completo ao mais simples. O aparelho aceita ou recusa cada combinação. */
@@ -466,6 +514,7 @@ class CameraEngine(private val context: Context, private val listener: Listener)
     // ---------------------------------------------------------------- encerramento
 
     private fun closeInternal() {
+        openId = null
         try { session?.close() } catch (e: Exception) { }
         session = null
         try { device?.close() } catch (e: Exception) { }
