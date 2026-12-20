@@ -296,7 +296,10 @@ class MainActivity : Activity() {
                 setColor(Color.WHITE)
                 setStroke(dp(4), Color.GRAY)
             }
-            setOnClickListener { engine.capture(captureFormat) }
+            setOnClickListener {
+                toast("Disparando ($captureFormat)...")
+                engine.capture(captureFormat)
+            }
         }
         shutterBar.addView(formatSpin, LinearLayout.LayoutParams(dp(130), LinearLayout.LayoutParams.WRAP_CONTENT))
         shutterBar.addView(shutterButton, LinearLayout.LayoutParams(dp(72), dp(72)).apply { leftMargin = dp(12) })
@@ -421,6 +424,11 @@ class MainActivity : Activity() {
             override fun onStartTrackingTouch(bar: SeekBar) {}
             override fun onStopTrackingTouch(bar: SeekBar) {}
         })
+        // Impede que a tela com rolagem roube o toque do slider.
+        setOnTouchListener { v, _ ->
+            v.parent?.requestDisallowInterceptTouchEvent(true)
+            false
+        }
     }
 
     private fun spinner(items: List<String>, onPick: (Int) -> Unit): Spinner = Spinner(this).apply {
