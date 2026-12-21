@@ -78,6 +78,14 @@ class DiagnosticsActivity : Activity() {
                             .append(biggest?.let { "${it.width}x${it.height}" } ?: "?").append('\n')
                     }
                 }
+                if (map != null) {
+                    sb.append("Alta resolução JPEG: ")
+                        .append(map.getHighResolutionOutputSizes(256)?.joinToString { "${it.width}x${it.height}" } ?: "nenhuma")
+                        .append('\n')
+                    sb.append("Alta resolução RAW: ")
+                        .append(map.getHighResolutionOutputSizes(32)?.joinToString { "${it.width}x${it.height}" } ?: "nenhuma")
+                        .append('\n')
+                }
                 sb.append('\n')
             }
         } catch (e: Exception) {

@@ -20,8 +20,8 @@ import android.util.Size
 import android.view.Surface
 import android.view.SurfaceHolder
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import kotlin.math.abs
 
 data class Capabilities(
     val cameraId: String,
@@ -36,15 +36,18 @@ data class Capabilities(
     val awbModes: IntArray,
     val sensorOrientation: Int,
     val previewSize: Size,
-    val jpegSize: Size,
-    val rawSize: Size?,
+    val jpegSize: Size,        // maior JPEG (inclui alta resolução)
+    val jpegStdSize: Size,     // maior JPEG da lista padrão
+    val rawSize: Size?,        // maior RAW (inclui alta resolução)
+    val rawStdSize: Size?,     // maior RAW da lista padrão
     val analysisSize: Size,
     val fpsRange: Range<Int>
 )
 
 /**
- * Motor Camera2. Toda a comunicação com o hardware acontece na thread [handler].
- * Os callbacks de [Listener] chegam nessa thread; quem for mexer na interface deve voltar para a thread principal.
+ * Motor Camera2 com uma única sessão por câmera.
+ * Os ajustes são aplicados com setRepeatingRequest, sem reabrir a câmera.
+ * Toda a lógica roda na thread [handler]; os callbacks de [Listener] também chegam nela.
  */
 class CameraEngine(private val context: Context, private val listener: Listener) {
 
@@ -57,40 +60,41 @@ class CameraEngine(private val context: Context, private val listener: Listener)
         fun onApplied(iso: Int, exposureNs: Long, aeMode: Int)
     }
 
-    private var pendingApply = false
-    private var lastReport = 0L
-    private var lastHeal = 0L
-    private var planIndex = 0
-    private var reqIso = -1
-    private var reqExp = -1L
-    private var reqAt = 0L
-    private var recoveries = 0
-    private var lastRecovery = 0L
-    private var reopenPending = false
-    private var pendingFormat: CaptureFormat? = null
-    private var planName = ""
-
     private val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
     private val thread = HandlerThread("camdiag-camera").apply { start() }
     private val handler = Handler(thread.looper)
-    private val io: ExecutorService = Executors.newSingleThreadExecutor()
+    private val io = Executors.newSingleThreadExecutor()
     private val results = ConcurrentHashMap<Long, TotalCaptureResult>()
 
+    // Estado pedido pela tela
+    private var wantedId: String? = null
+    private var wantedSurface: Surface? = null
+    private var displayDeg = 0
+
+    // Estado real do hardware
+    private var currentId: String? = null
+    private var currentSurface: Surface? = null
     private var device: CameraDevice? = null
+    private var closingDevice: CameraDevice? = null
+    private var opening = false
     private var session: CameraCaptureSession? = null
-    private var chars: CameraCharacteristics? = null
+    private var ready = false
+    private var retries = 0
+
     private var caps: Capabilities? = null
+    private var chars: CameraCharacteristics? = null
     private var preview: Surface? = null
     private var yuv: ImageReader? = null
     private var jpeg: ImageReader? = null
     private var raw: ImageReader? = null
     private var inSession: List<Surface> = emptyList()
-    private var settings = CameraSettings()
+    private var planName = ""
     private var sensorOrientation = 90
-    private var displayDeg = 0
-    private var openId: String? = null
-    private var generation = 0
-    private var retries = 0
+
+    private var settings = CameraSettings()
+    private var pendingFormat: CaptureFormat? = null
+    private var applyScheduled = false
+    private var lastReport = 0L
 
     companion object {
         fun backCameras(context: Context): List<String> {
@@ -119,183 +123,167 @@ class CameraEngine(private val context: Context, private val listener: Listener)
             if (sizes == null || sizes.isEmpty()) return null
             val fit = sizes.filter { it.width <= maxW }.ifEmpty { sizes.toList() }
             val byAspect = if (aspect == null) fit else
-                fit.filter { kotlin.math.abs(it.width.toDouble() / it.height - aspect) < 0.02 }.ifEmpty { fit }
+                fit.filter { abs(it.width.toDouble() / it.height - aspect) < 0.02 }.ifEmpty { fit }
             return byAspect.maxByOrNull { it.width.toLong() * it.height }
         }
+
+        private fun pickMax(sizes: Array<Size>?): Size? = sizes?.maxByOrNull { it.width.toLong() * it.height }
     }
 
-    // ---------------------------------------------------------------- API pública
+    // ---------------------------------------------------------------- API pública (qualquer thread)
 
     fun open(id: String, surface: Surface, displayDegrees: Int) {
         handler.post {
-            // Já está aberta (ou abrindo) esta mesma câmera: não abre de novo, senão o sistema derruba a anterior.
-            if (openId == id) {
-                displayDeg = displayDegrees
-                return@post
-            }
-            val hadCamera = device != null || session != null
-            generation++
-            val gen = generation
-            retries = 0
-            closeInternal()
-            handler.postDelayed({ if (gen == generation) doOpen(id, surface, displayDegrees) }, if (hadCamera) 500L else 0L)
+            wantedId = id
+            wantedSurface = surface
+            displayDeg = displayDegrees
+            reconcile()
         }
     }
 
     fun stop() {
         handler.post {
-            generation++
+            wantedId = null
+            wantedSurface = null
             pendingFormat = null
-            reopenPending = false
-            closeInternal()
+            teardown()
         }
     }
 
     fun release() {
         handler.post {
-            closeInternal()
+            wantedId = null
+            wantedSurface = null
+            teardown()
             thread.quitSafely()
         }
         io.shutdown()
     }
 
-    /** Junta os ajustes rápidos (arrastar slider) em no máximo um pedido a cada 30 ms. */
     fun setSettings(s: CameraSettings) {
         handler.post {
             settings = s
-            if (!pendingApply) {
-                pendingApply = true
-                handler.postDelayed({
-                    pendingApply = false
-                    startRepeating()
-                }, 30L)
-            }
-            // O sensor deste aparelho só aplica ajustes de verdade ao reabrir a câmera.
-            // Então, depois de soltar o slider, reabre a câmera com os ajustes novos.
-            if (session != null) {
-                reopenPending = true
-                handler.removeCallbacks(reopenRunnable)
-                handler.postDelayed(reopenRunnable, 350L)
-            }
+            if (ready) scheduleApply()
         }
     }
 
-    private val reopenRunnable = Runnable {
-        val id = openId ?: return@Runnable
-        val s = preview ?: return@Runnable
-        reopenPending = false
-        generation++
-        val gen = generation
-        closeInternal()
-        handler.postDelayed({ if (gen == generation) doOpen(id, s, displayDeg) }, 300L)
-    }
-
-    /** Se a câmera estiver reabrindo, guarda o disparo e executa quando a sessão estiver pronta. */
     fun capture(format: CaptureFormat) {
         handler.post {
-            if (reopenPending || device == null || session == null) {
+            if (!ready) {
                 pendingFormat = format
                 listener.onMessage("Aguardando a câmera para disparar...")
-                return@post
-            }
-            doCapture(format)
-        }
-    }
-
-    private fun doCapture(format: CaptureFormat) {
-        handler.post {
-            val cam = device
-            val s = session
-            if (cam == null || s == null) {
-                listener.onError("Câmera não está pronta")
-                return@post
-            }
-            val wantJpeg = format != CaptureFormat.RAW
-            val wantRaw = format != CaptureFormat.JPEG
-            val jSurf = jpeg?.surface
-            val rSurf = raw?.surface
-            if (wantJpeg && (jSurf == null || !inSession.contains(jSurf))) {
-                listener.onError("JPEG indisponível nesta sessão")
-                return@post
-            }
-            if (wantRaw && (rSurf == null || !inSession.contains(rSurf))) {
-                listener.onError("RAW indisponível (sessão atual: $planName)")
-                return@post
-            }
-            try {
-                val b = cam.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
-                if (wantJpeg) b.addTarget(jSurf!!)
-                if (wantRaw) b.addTarget(rSurf!!)
-                applySettings(b, settings)
-                b.set(CaptureRequest.JPEG_ORIENTATION, jpegOrientation())
-                b.set(CaptureRequest.JPEG_QUALITY, 95.toByte())
-                s.capture(b.build(), resultCallback, handler)
-            } catch (e: Exception) {
-                listener.onError("Captura: ${e.message}")
+            } else {
+                doCapture(format)
             }
         }
     }
 
-    // ---------------------------------------------------------------- abertura e sessão
+    // ---------------------------------------------------------------- abrir e fechar
 
-    private fun doOpen(id: String, surface: Surface, displayDegrees: Int) {
+    /** Faz o hardware bater com o pedido: abre, fecha ou troca a câmera conforme necessário. */
+    private fun reconcile() {
+        val id = wantedId
+        val surf = wantedSurface
+        if (id == null || surf == null) {
+            teardown()
+            return
+        }
+        if (opening || closingDevice != null) return
+        if (device != null && currentId == id && currentSurface === surf) return
+        if (device != null || session != null) {
+            teardown() // quando fechar, onClosed chama reconcile de novo
+            return
+        }
+        val c = try {
+            manager.getCameraCharacteristics(id)
+        } catch (e: Exception) {
+            listener.onError("Câmera $id: ${e.message}")
+            return
+        }
+        chars = c
+        val built = buildCaps(id, c)
+        caps = built
+        sensorOrientation = built.sensorOrientation
+        preview = surf
+        currentId = id
+        currentSurface = surf
+        listener.onCapabilities(built)
+        opening = true
         try {
-            openId = id
-            val c = manager.getCameraCharacteristics(id)
-            chars = c
-            displayDeg = displayDegrees
-            preview = surface
-            val built = buildCaps(id, c)
-            caps = built
-            sensorOrientation = built.sensorOrientation
-            createReaders(built)
-            listener.onCapabilities(built)
             manager.openCamera(id, deviceCallback, handler)
         } catch (e: Exception) {
-            openId = null
+            opening = false
             listener.onError("Abrir câmera: ${e.message}")
+        }
+    }
+
+    /** Fecha sessão, leitores e câmera. O fechamento é assíncrono: reconcile() roda ao terminar. */
+    private fun teardown() {
+        try { session?.close() } catch (e: Exception) { }
+        session = null
+        ready = false
+        preview = null
+        closeReaders()
+        inSession = emptyList()
+        results.clear()
+        currentId = null
+        currentSurface = null
+        val d = device
+        device = null
+        if (d != null) {
+            closingDevice = d
+            try { d.close() } catch (e: Exception) { }
+            // Segurança: se onClosed nunca chegar, libera depois de 1,5 s.
+            handler.postDelayed({
+                if (closingDevice === d) {
+                    closingDevice = null
+                    reconcile()
+                }
+            }, 1500L)
         }
     }
 
     private val deviceCallback = object : CameraDevice.StateCallback() {
         override fun onOpened(camera: CameraDevice) {
-            if (openId == null) {
-                // Foi parada enquanto abria: fecha sem usar.
-                camera.close()
+            opening = false
+            if (wantedId == null || camera.id != currentId || wantedSurface !== currentSurface) {
+                closingDevice = camera
+                try { camera.close() } catch (e: Exception) { }
                 return
             }
             device = camera
-            retries = 0
-            createSession(camera, 0)
+            val c = caps ?: return
+            val modes = if (c.jpegSize != c.jpegStdSize || c.rawSize != c.rawStdSize) listOf(true, false) else listOf(false)
+            attempt(camera, c, modes, 0, 0)
         }
 
         override fun onDisconnected(camera: CameraDevice) {
-            handleLoss(camera, "Câmera desconectada pelo sistema")
+            opening = false
+            if (camera === device) {
+                listener.onError("Câmera desconectada pelo sistema")
+                teardown()
+            } else {
+                try { camera.close() } catch (e: Exception) { }
+            }
         }
 
         override fun onError(camera: CameraDevice, error: Int) {
-            handleLoss(camera, "Erro da câmera: ${errorName(error)}")
-        }
-    }
-
-    /** Eventos de câmera antiga são ignorados. Em queda real, tenta reabrir até 2 vezes antes de avisar. */
-    private fun handleLoss(camera: CameraDevice, message: String) {
-        val isCurrent = camera === device
-        try { camera.close() } catch (e: Exception) { }
-        if (!isCurrent && device != null) return
-        device = null
-        session = null
-        inSession = emptyList()
-        val id = openId
-        openId = null
-        val s = preview
-        if (id != null && s != null && retries < 2) {
+            opening = false
             retries++
-            listener.onMessage("$message. Reabrindo (${retries}/2)...")
-            val gen = generation
-            handler.postDelayed({ if (gen == generation) doOpen(id, s, displayDeg) }, 1000L)
-        } else {
-            listener.onError(message)
+            listener.onError("Erro da câmera: ${errorName(error)}")
+            device = null
+            try { camera.close() } catch (e: Exception) { }
+            teardown()
+            if (retries <= 2 && wantedId != null) {
+                handler.postDelayed({ reconcile() }, 1000L)
+            }
+        }
+
+        override fun onClosed(camera: CameraDevice) {
+            if (camera === closingDevice) {
+                closingDevice = null
+                reconcile()
+            }
         }
     }
 
@@ -308,7 +296,9 @@ class CameraEngine(private val context: Context, private val listener: Listener)
         else -> "código $code"
     }
 
-    /** Ordem de tentativa: do mais completo ao mais simples. O aparelho aceita ou recusa cada combinação. */
+    // ---------------------------------------------------------------- sessão
+
+    /** Streams possíveis, do mais completo ao mais simples. O aparelho aceita ou recusa cada combinação. */
     private fun plans(): List<Pair<String, List<Surface>>> {
         val p = preview ?: return emptyList()
         val y = yuv?.surface
@@ -322,22 +312,37 @@ class CameraEngine(private val context: Context, private val listener: Listener)
         return out
     }
 
-    private fun createSession(cam: CameraDevice, index: Int) {
-        val options = plans()
-        if (index >= options.size) {
+    /** Tenta cada modo (alta resolução primeiro) e cada combinação até uma ser aceita. */
+    private fun attempt(cam: CameraDevice, c: Capabilities, modes: List<Boolean>, mi: Int, pi: Int) {
+        if (device !== cam) return
+        if (mi >= modes.size) {
             listener.onError("Nenhuma combinação de streams foi aceita pelo aparelho")
+            teardown()
+            wantedId = null
             return
         }
-        val (name, surfaces) = options[index]
-        planIndex = index
-        planName = name
+        val high = modes[mi]
+        if (pi == 0) buildReaders(c, high)
+        val list = plans()
+        if (pi >= list.size) {
+            attempt(cam, c, modes, mi + 1, 0)
+            return
+        }
+        val (name, surfaces) = list[pi]
         inSession = surfaces
+        planName = name + if (high) " · máx" else " · padrão"
         try {
             cam.createCaptureSession(surfaces, object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(s: CameraCaptureSession) {
+                    if (device !== cam) {
+                        try { s.close() } catch (e: Exception) { }
+                        return
+                    }
                     session = s
-                    listener.onStreams(name)
-                    startRepeating()
+                    ready = true
+                    retries = 0
+                    listener.onStreams(describe(c, high))
+                    applyNow()
                     pendingFormat?.let { f ->
                         pendingFormat = null
                         handler.postDelayed({ doCapture(f) }, 250L)
@@ -345,48 +350,70 @@ class CameraEngine(private val context: Context, private val listener: Listener)
                 }
 
                 override fun onConfigureFailed(s: CameraCaptureSession) {
-                    listener.onMessage("'$name' recusado, tentando outra combinação")
-                    createSession(cam, index + 1)
+                    attempt(cam, c, modes, mi, pi + 1)
                 }
             }, handler)
         } catch (e: Exception) {
-            listener.onError("Sessão: ${e.message}")
+            attempt(cam, c, modes, mi, pi + 1)
         }
     }
 
-    /** Recria só a sessão (sem reabrir a câmera), o mesmo efeito que voltar do diagnóstico. */
-    private fun recreateSession() {
-        val cam = device ?: return
-        try { session?.close() } catch (e: Exception) { }
-        session = null
-        inSession = emptyList()
-        createSession(cam, planIndex)
+    private fun describe(c: Capabilities, high: Boolean): String {
+        val j = if (high) c.jpegSize else c.jpegStdSize
+        val r = if (high) c.rawSize else c.rawStdSize
+        return "$planName · JPEG ${j.width}x${j.height}" + (r?.let { " · RAW ${it.width}x${it.height}" } ?: "")
     }
 
-    private fun startRepeating() {
+    private fun buildReaders(c: Capabilities, high: Boolean) {
+        closeReaders()
+        val jSize = if (high) c.jpegSize else c.jpegStdSize
+        val rSize = if (high) c.rawSize else c.rawStdSize
+        yuv = ImageReader.newInstance(c.analysisSize.width, c.analysisSize.height, ImageFormat.YUV_420_888, 3).also {
+            it.setOnImageAvailableListener({ r -> onYuv(r) }, handler)
+        }
+        jpeg = ImageReader.newInstance(jSize.width, jSize.height, ImageFormat.JPEG, 3).also {
+            it.setOnImageAvailableListener({ r -> onJpeg(r) }, handler)
+        }
+        // RAW em alta resolução ocupa muita memória: poucas imagens ao mesmo tempo.
+        raw = if (rSize != null) {
+            ImageReader.newInstance(rSize.width, rSize.height, ImageFormat.RAW_SENSOR, 2).also {
+                it.setOnImageAvailableListener({ r -> onRaw(r) }, handler)
+            }
+        } else null
+    }
+
+    private fun closeReaders() {
+        yuv?.close(); yuv = null
+        jpeg?.close(); jpeg = null
+        raw?.close(); raw = null
+    }
+
+    // ---------------------------------------------------------------- ajustes (sem reabrir)
+
+    private fun scheduleApply() {
+        if (applyScheduled) return
+        applyScheduled = true
+        handler.postDelayed({
+            applyScheduled = false
+            applyNow()
+        }, 16L)
+    }
+
+    private fun applyNow() {
         val cam = device ?: return
         val s = session ?: return
         val p = preview ?: return
+        if (!ready) return
         try {
             val b = cam.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
             b.addTarget(p)
             yuv?.surface?.let { if (inSession.contains(it)) b.addTarget(it) }
             applySettings(b, settings)
-            val c = caps
-            if (settings.manualExposure && c != null) {
-                reqIso = settings.iso.coerceIn(c.isoRange.lower, c.isoRange.upper)
-                reqExp = settings.exposureNs.coerceIn(c.expRange.lower, c.expRange.upper)
-                reqAt = System.currentTimeMillis()
-            } else {
-                reqIso = -1
-            }
             s.setRepeatingRequest(b.build(), resultCallback, handler)
         } catch (e: Exception) {
-            listener.onError("Preview: ${e.message}")
+            listener.onError("Ajuste: ${e.message}")
         }
     }
-
-    // ---------------------------------------------------------------- controles
 
     private fun applySettings(b: CaptureRequest.Builder, s: CameraSettings) {
         val c = caps ?: return
@@ -403,6 +430,8 @@ class CameraEngine(private val context: Context, private val listener: Listener)
             b.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, comp)
         }
 
+        b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, c.fpsRange)
+
         val afModes = chars?.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES) ?: IntArray(0)
         if (s.autoFocus && afModes.contains(CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE)) {
             b.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
@@ -411,9 +440,42 @@ class CameraEngine(private val context: Context, private val listener: Listener)
             b.set(CaptureRequest.LENS_FOCUS_DISTANCE, s.focusFraction.coerceIn(0f, 1f) * c.minFocus)
         }
 
-        b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, c.fpsRange)
         if (c.awbModes.contains(s.awbMode)) {
             b.set(CaptureRequest.CONTROL_AWB_MODE, s.awbMode)
+        }
+    }
+
+    // ---------------------------------------------------------------- disparo
+
+    private fun doCapture(format: CaptureFormat) {
+        val cam = device
+        val s = session
+        if (cam == null || s == null || !ready) {
+            listener.onError("Câmera não está pronta")
+            return
+        }
+        val wantJpeg = format != CaptureFormat.RAW
+        val wantRaw = format != CaptureFormat.JPEG
+        val j = jpeg?.surface
+        val r = raw?.surface
+        if (wantJpeg && (j == null || !inSession.contains(j))) {
+            listener.onError("JPEG indisponível (sessão atual: $planName)")
+            return
+        }
+        if (wantRaw && (r == null || !inSession.contains(r))) {
+            listener.onError("RAW indisponível (sessão atual: $planName)")
+            return
+        }
+        try {
+            val b = cam.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
+            if (wantJpeg && j != null) b.addTarget(j)
+            if (wantRaw && r != null) b.addTarget(r)
+            applySettings(b, settings)
+            b.set(CaptureRequest.JPEG_ORIENTATION, jpegOrientation())
+            b.set(CaptureRequest.JPEG_QUALITY, 95.toByte())
+            s.capture(b.build(), resultCallback, handler)
+        } catch (e: Exception) {
+            listener.onError("Captura: ${e.message}")
         }
     }
 
@@ -430,61 +492,23 @@ class CameraEngine(private val context: Context, private val listener: Listener)
         override fun onCaptureCompleted(s: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
             val ts = result.get(CaptureResult.SENSOR_TIMESTAMP) ?: return
             results[ts] = result
-            val now = System.currentTimeMillis()
-            val iso = result.get(CaptureResult.SENSOR_SENSITIVITY)
-            val exp = result.get(CaptureResult.SENSOR_EXPOSURE_TIME)
-            val ae = result.get(CaptureResult.CONTROL_AE_MODE)
-            if (now - lastReport > 150 && iso != null && exp != null && ae != null) {
-                lastReport = now
-                listener.onApplied(iso, exp, ae)
-            }
-            // Verifica se o valor pedido foi aplicado. Se não foi depois de 600 ms, recria a sessão (até 3 vezes).
-            if (reqIso > 0 && iso != null && exp != null) {
-                val isoTol = maxOf(5, reqIso / 10)
-                val expTol = reqExp / 10 + 1000L
-                val applied = kotlin.math.abs(iso - reqIso) <= isoTol && kotlin.math.abs(exp - reqExp) <= expTol
-                if (applied) {
-                    recoveries = 0
-                } else if (now - reqAt > 600 && now - lastRecovery > 3000 && recoveries < 3) {
-                    lastRecovery = now
-                    recoveries++
-                    reqIso = -1
-                    handler.post { recreateSession() }
-                }
-            }
-            // Se o sensor voltou sozinho para o automático, reenvia o manual (no máximo a cada 500 ms).
-            if (settings.manualExposure && ae == CameraMetadata.CONTROL_AE_MODE_ON && now - lastHeal > 500) {
-                lastHeal = now
-                handler.post { startRepeating() }
-            }
             if (results.size > 40) {
                 results.keys.sorted().take(results.size - 20).forEach { results.remove(it) }
+            }
+            val now = System.currentTimeMillis()
+            if (now - lastReport > 150) {
+                val iso = result.get(CaptureResult.SENSOR_SENSITIVITY)
+                val exp = result.get(CaptureResult.SENSOR_EXPOSURE_TIME)
+                val ae = result.get(CaptureResult.CONTROL_AE_MODE)
+                if (iso != null && exp != null && ae != null) {
+                    lastReport = now
+                    listener.onApplied(iso, exp, ae)
+                }
             }
         }
     }
 
     // ---------------------------------------------------------------- leitores de imagem
-
-    private fun createReaders(c: Capabilities) {
-        closeReaders()
-        yuv = ImageReader.newInstance(c.analysisSize.width, c.analysisSize.height, ImageFormat.YUV_420_888, 3).also {
-            it.setOnImageAvailableListener({ r -> onYuv(r) }, handler)
-        }
-        jpeg = ImageReader.newInstance(c.jpegSize.width, c.jpegSize.height, ImageFormat.JPEG, 3).also {
-            it.setOnImageAvailableListener({ r -> onJpeg(r) }, handler)
-        }
-        raw = c.rawSize?.let { size ->
-            ImageReader.newInstance(size.width, size.height, ImageFormat.RAW_SENSOR, 3).also {
-                it.setOnImageAvailableListener({ r -> onRaw(r) }, handler)
-            }
-        }
-    }
-
-    private fun closeReaders() {
-        yuv?.close(); yuv = null
-        jpeg?.close(); jpeg = null
-        raw?.close(); raw = null
-    }
 
     private fun onYuv(r: ImageReader) {
         val img = r.acquireLatestImage() ?: return
@@ -531,7 +555,7 @@ class CameraEngine(private val context: Context, private val listener: Listener)
         writeRaw(img, 0)
     }
 
-    /** O RAW chega antes ou depois do resultado da captura; espera até ~1 s pelo resultado correspondente. */
+    /** O RAW pode chegar antes ou depois do resultado da captura; espera até ~1 s pelo resultado. */
     private fun writeRaw(img: Image, tries: Int) {
         val result = results.remove(img.timestamp)
         if (result == null) {
@@ -590,22 +614,31 @@ class CameraEngine(private val context: Context, private val listener: Listener)
         val awb = c.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)
             ?: intArrayOf(CameraMetadata.CONTROL_AWB_MODE_AUTO)
         val orientation = c.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
-        // Maior taxa de quadros até 30 fps: quadros mais curtos encurtam o atraso até o sensor aplicar o ajuste.
+
         val fpsRanges = c.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
         val fps: Range<Int> = fpsRanges?.filter { it.upper <= 30 }?.maxByOrNull { it.upper * 100 + it.lower }
             ?: fpsRanges?.maxByOrNull { it.upper }
             ?: Range(15, 30)
 
         val previewS = pickSize(map?.getOutputSizes(SurfaceHolder::class.java), 1440, 4.0 / 3) ?: Size(1440, 1080)
-        val jpegS = pickSize(map?.getOutputSizes(ImageFormat.JPEG), Int.MAX_VALUE) ?: Size(3264, 2448)
-        val rawS = if (rawSupported) pickSize(map?.getOutputSizes(ImageFormat.RAW_SENSOR), Int.MAX_VALUE) else null
+
+        // JPEG: maior tamanho entre a lista padrão e a de alta resolução.
+        val jpegStd = pickMax(map?.getOutputSizes(ImageFormat.JPEG)) ?: Size(3264, 2448)
+        val jpegHigh = pickMax(map?.getHighResolutionOutputSizes(ImageFormat.JPEG))
+        val jpegMax = listOfNotNull(jpegStd, jpegHigh).maxByOrNull { it.width.toLong() * it.height } ?: jpegStd
+
+        // RAW: idem, se o aparelho tiver.
+        val rawStd = if (rawSupported) pickMax(map?.getOutputSizes(ImageFormat.RAW_SENSOR)) else null
+        val rawHigh = if (rawSupported) pickMax(map?.getHighResolutionOutputSizes(ImageFormat.RAW_SENSOR)) else null
+        val rawMax = listOfNotNull(rawStd, rawHigh).maxByOrNull { it.width.toLong() * it.height }
+
         val analysisS = pickSize(map?.getOutputSizes(ImageFormat.YUV_420_888), 800, 4.0 / 3) ?: Size(640, 480)
 
         return Capabilities(
             cameraId = id,
             level = level,
             manualSensor = manual,
-            rawSupported = rawSupported && rawS != null,
+            rawSupported = rawSupported && rawMax != null,
             isoRange = isoRange,
             expRange = expRange,
             evRange = evRange,
@@ -614,23 +647,12 @@ class CameraEngine(private val context: Context, private val listener: Listener)
             awbModes = awb,
             sensorOrientation = orientation,
             previewSize = previewS,
-            jpegSize = jpegS,
-            rawSize = rawS,
+            jpegSize = jpegMax,
+            jpegStdSize = jpegStd,
+            rawSize = rawMax,
+            rawStdSize = rawStd,
             analysisSize = analysisS,
             fpsRange = fps
         )
-    }
-
-    // ---------------------------------------------------------------- encerramento
-
-    private fun closeInternal() {
-        openId = null
-        try { session?.close() } catch (e: Exception) { }
-        session = null
-        try { device?.close() } catch (e: Exception) { }
-        device = null
-        closeReaders()
-        inSession = emptyList()
-        results.clear()
     }
 }
