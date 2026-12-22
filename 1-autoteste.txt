@@ -1,0 +1,143 @@
+--------- beginning of main
+Câmera Pro 2.0.32 em Google sdk_gphone64_x86_64, Android 15
+bordas: baixo 96, recorte [], tela 720x0
+== Câmera 0 (traseira) LEVEL_3
+          ISO [100, 1600]  exposição(ns) [1000, 300000000]  fila 8
+          capacidades 0, 1, 2, 5, 6, 4, 7, 3, 18, 19, 20
+          foco min 20.0  AF 0, 1, 2, 3, 4  AWB 0, 1, 2, 3, 5, 8
+          EV [-9, 9] passo 0.33333334  fps [15, 30]  de [15, 15], [5, 30], [15, 30], [30, 30]
+          matriz 1856x1392  ativa 1856x1392
+          JPEG 1856x1392  alta null  completo null  RAW 1856x1392  máxima 1856x1392 (do RAW: true)
+          altas JPEG 
+          altas RAW 
+          quadro mínimo(ms) JPEG 33 + espera 33  RAW 33 + espera 33
+          sensor completo -  JPEG -  RAW -
+          chaves de sessão com.google.pixel.experimental2017.request.disable_hdrplus, com.google.pixel.experimental2019.SensorModeFullFov, com.google.internal.Video60to30FPSThermalThrottle, com.google.internal.VideoFpsThrottle
+          ZSL false  mapa da lente true
+          chaves do fabricante -
+== Câmera 1 (frontal) FULL
+          ISO [100, 1000]  exposição(ns) [13611, 10319000832]  fila 8
+          capacidades 0, 5, 1, 6, 2, 11, 4, 16, 7, 3, 17, 18, 19, 20
+          foco min 10.204082  AF 0, 1, 2, 3, 4  AWB 1, 2, 3, 4, 5, 6, 7, 8, 0
+          EV [-24, 24] passo 0.16666667  fps [15, 30]  de [15, 15], [7, 30], [15, 30], [30, 30]
+          matriz 1920x1440  ativa 1920x1440
+          JPEG 1920x1440  alta null  completo 6048x4024  RAW 1920x1440  máxima 6048x4024 (do RAW: true)
+          altas JPEG 
+          altas RAW 
+          quadro mínimo(ms) JPEG 33 + espera 17  RAW 33 + espera 17
+          sensor completo 6048x4024  JPEG 6048x4024  RAW 6048x4024
+          chaves de sessão com.google.pixel.experimental2017.request.disable_hdrplus, com.google.pixel.experimental2019.SensorModeFullFov, com.google.internal.Video60to30FPSThermalThrottle, com.google.internal.VideoFpsThrottle
+          ZSL false  mapa da lente true
+          chaves do fabricante -
+abrindo câmera 0
+bordas: baixo 96, recorte [], tela 720x1600
+sessão pronta em 68 ms: prévia + JPEG 1856x1392
+prévia 1024x768, saídas prévia + JPEG 1856x1392
+AUTOTESTE == Teste da Câmera Pro 2.0.32
+AUTOTESTE == Câmera traseira (LEVEL_3)
+AUTOTESTE OK prévia: 15.9 quadros por segundo (desenho 33.8 ms, ciclo 103.1 ms)
+AUTOTESTE OK entrar no manual: tela 7 ms, sensor 797 ms (13.5 quadros/s, brilho 92.8%)
+AUTOTESTE OK ISO 400: tela 176 ms, sensor 542 ms (16.0 quadros/s, brilho 98.5%)
+AUTOTESTE OK ISO 800: tela 136 ms, sensor 588 ms (19.3 quadros/s, brilho 97.9%)
+AUTOTESTE OK ISO 1600: tela 102 ms, sensor 246 ms (23.5 quadros/s, brilho 98.8%)
+AUTOTESTE OK ISO 200: tela 267 ms, sensor 404 ms (25.2 quadros/s, brilho 97.6%)
+AUTOTESTE OK tempo 1/4: tela 159 ms, sensor 516 ms (19.1 quadros/s, brilho 98.8%)
+AUTOTESTE OK ISO 200 com tempo 1/4: tela 130 ms, sensor 349 ms (22.7 quadros/s, brilho 99.6%)
+AUTOTESTE OK ISO 400 com tempo 1/4: tela 95 ms, sensor 385 ms (22.1 quadros/s, brilho 99.9%)
+AUTOTESTE OK troca sem piscar: desvio de 1.6% no brilho (100% dos quadros casados)
+AUTOTESTE OK arrastar o ISO por 4830 ms: sensor alcançou em 344 ms
+foto exposta em 560 ms: ISO 1600 1/152
+imagem recebida em 616 ms
+arquivo FOTO_20261222_031039_692.jpg: criar 97 ms, gravar 248 ms, publicar 578 ms
+salvo FOTO_20261222_031039_692.jpg 1856x1392 43 KB em 1620 ms 
+AUTOTESTE OK foto JPEG: 1620 ms, 1856x1392 43 KB abre 1856x1392
+sessão pronta em 434 ms: prévia + RAW 1856x1392
+prévia 1024x768, saídas prévia + RAW 1856x1392
+foto exposta em 1384 ms: ISO 100 1/147
+imagem recebida em 1438 ms
+arquivo FOTO_20261222_031043_225_MAX.jpg: criar 469 ms, gravar 659 ms, publicar 107 ms
+revelado em 1008 ms (ganho 1.92), JPEG em 1359 ms
+salvo FOTO_20261222_031043_225_MAX.jpg 1392x1856 136 KB em 5460 ms revelado do RAW
+AUTOTESTE OK foto MAX: 5460 ms, 1392x1856 136 KB [revelado do RAW] abre 1392x1856
+foto exposta em 668 ms: ISO 100 1/149
+imagem recebida em 669 ms
+arquivo FOTO_20261222_031048_915.dng: criar 364 ms, gravar 532 ms, publicar 751 ms
+salvo FOTO_20261222_031048_915.dng 1856x1392 5175 KB em 2617 ms 
+AUTOTESTE OK foto RAW: 2617 ms, 1856x1392 5175 KB abre 1840x1376
+sessão pronta em 446 ms: prévia + JPEG 1856x1392 + RAW 1856x1392
+prévia 1024x768, saídas prévia + JPEG 1856x1392 + RAW 1856x1392
+foto exposta em 1021 ms: ISO 100 1/147
+imagem recebida em 1097 ms
+arquivo FOTO_20261222_031052_998.jpg: criar 111 ms, gravar 96 ms, publicar 197 ms
+arquivo FOTO_20261222_031052_998.dng: criar 49 ms, gravar 31 ms, publicar 31 ms
+salvo FOTO_20261222_031052_998.jpg 1856x1392 58 KB em 1882 ms 
+salvo FOTO_20261222_031052_998.dng 1856x1392 5175 KB em 1882 ms 
+AUTOTESTE OK foto RAW_JPEG: 1882 ms, 1856x1392 58 KB abre 1856x1392 + 1856x1392 5175 KB abre 1840x1376
+sessão pronta em 500 ms: prévia + RAW 1856x1392
+prévia 1024x768, saídas prévia + RAW 1856x1392
+foto exposta em 787 ms: ISO 200 1/8
+imagem recebida em 811 ms
+arquivo FOTO_20261222_031055_593.dng: criar 365 ms, gravar 252 ms, publicar 391 ms
+salvo FOTO_20261222_031055_593.dng 1856x1392 5175 KB em 2360 ms 
+AUTOTESTE OK foto RAW ISO 200 1/8: 2360 ms, 1856x1392 5175 KB abre 1840x1376
+sessão pronta em 307 ms: prévia + JPEG 1856x1392
+prévia 1024x768, saídas prévia + JPEG 1856x1392
+fechando câmera 0
+abrindo câmera 1
+sessão pronta em 6 ms: prévia + JPEG 1920x1440
+prévia 1024x768, saídas prévia + JPEG 1920x1440
+AUTOTESTE == Câmera frontal (FULL)
+AUTOTESTE OK prévia: 14.5 quadros por segundo (desenho 72.8 ms, ciclo 125.3 ms)
+AUTOTESTE OK entrar no manual: tela 58 ms, sensor 494 ms (17.1 quadros/s, brilho 92.4%)
+AUTOTESTE OK ISO 400: tela 5 ms, sensor 547 ms (17.4 quadros/s, brilho 98.5%)
+AUTOTESTE OK ISO 800: tela 22 ms, sensor 429 ms (19.4 quadros/s, brilho 98.1%)
+AUTOTESTE OK ISO 1000: tela 26 ms, sensor 310 ms (23.1 quadros/s, brilho 98.9%)
+AUTOTESTE OK ISO 200: tela 210 ms, sensor 407 ms (21.7 quadros/s, brilho 78.0%)
+AUTOTESTE OK tempo 1/4: tela 116 ms, sensor 259 ms (22.9 quadros/s, brilho 98.9%)
+AUTOTESTE OK ISO 200 com tempo 1/4: tela 21 ms, sensor 339 ms (25.7 quadros/s, brilho 99.5%)
+AUTOTESTE OK ISO 400 com tempo 1/4: tela 104 ms, sensor 660 ms (17.3 quadros/s, brilho 99.9%)
+AUTOTESTE OK troca sem piscar: desvio de 1.2% no brilho (100% dos quadros casados)
+AUTOTESTE OK arrastar o ISO por 3415 ms: sensor alcançou em 279 ms
+foto exposta em 393 ms: ISO 1000 1/305
+imagem recebida em 454 ms
+arquivo FOTO_20261222_031119_851.jpg: criar 60 ms, gravar 9 ms, publicar 336 ms
+salvo FOTO_20261222_031119_851.jpg 1920x1440 49 KB em 993 ms 
+AUTOTESTE OK foto JPEG: 993 ms, 1920x1440 49 KB abre 1920x1440
+sessão pronta em 331 ms: prévia + JPEG 6048x4024 (sensor completo)
+prévia 1024x768, saídas prévia + JPEG 6048x4024 (sensor completo)
+foto exposta em 1710 ms: ISO 100 1/297
+imagem recebida em 2034 ms
+arquivo FOTO_20261222_031123_416.jpg: criar 126 ms, gravar 15 ms, publicar 166 ms
+salvo FOTO_20261222_031123_416.jpg 6048x4024 427 KB em 2580 ms 
+AUTOTESTE OK foto MAX: 2580 ms, 6048x4024 427 KB abre 6048x4024
+sessão pronta em 398 ms: prévia + RAW 1920x1440
+prévia 1024x768, saídas prévia + RAW 1920x1440
+foto exposta em 1523 ms: ISO 100 1/297
+imagem recebida em 1523 ms
+arquivo FOTO_20261222_031126_486.dng: criar 208 ms, gravar 107 ms, publicar 713 ms
+salvo FOTO_20261222_031126_486.dng 1920x1440 5537 KB em 3725 ms 
+AUTOTESTE OK foto RAW: 3725 ms, 1920x1440 5537 KB abre 1904x1424
+sessão pronta em 480 ms: prévia + JPEG 1920x1440 + RAW 1920x1440
+prévia 1024x768, saídas prévia + JPEG 1920x1440 + RAW 1920x1440
+foto exposta em 1738 ms: ISO 100 1/297
+imagem recebida em 1738 ms
+arquivo FOTO_20261222_031131_577.jpg: criar 215 ms, gravar 281 ms, publicar 398 ms
+arquivo FOTO_20261222_031131_577.dng: criar 7 ms, gravar 101 ms, publicar 673 ms
+salvo FOTO_20261222_031131_577.jpg 1920x1440 55 KB em 3810 ms 
+salvo FOTO_20261222_031131_577.dng 1920x1440 5537 KB em 3810 ms 
+AUTOTESTE OK foto RAW_JPEG: 3810 ms, 1920x1440 55 KB abre 1920x1440 + 1920x1440 5537 KB abre 1904x1424
+sessão pronta em 628 ms: prévia + RAW 1920x1440
+prévia 1024x768, saídas prévia + RAW 1920x1440
+foto exposta em 859 ms: ISO 200 1/8
+imagem recebida em 859 ms
+arquivo FOTO_20261222_031136_158.dng: criar 348 ms, gravar 227 ms, publicar 206 ms
+salvo FOTO_20261222_031136_158.dng 1920x1440 5537 KB em 2468 ms 
+AUTOTESTE OK foto RAW ISO 200 1/8: 2468 ms, 1920x1440 5537 KB abre 1904x1424
+sessão pronta em 468 ms: prévia + JPEG 1920x1440
+prévia 1024x768, saídas prévia + JPEG 1920x1440
+fechando câmera 1
+abrindo câmera 0
+sessão pronta em 32 ms: prévia + JPEG 1856x1392
+prévia 1024x768, saídas prévia + JPEG 1856x1392
+AUTOTESTE OK RAW de 12,5 MP: revelar 1740 ms, JPEG 812 ms (306 KB), DNG 24480 KB em 3 ms, cantos 7/238
+AUTOTESTE FIM certos=33 problemas=0

@@ -1,0 +1,17 @@
+--------- beginning of main
+foto exposta em 406 ms: ISO 1250 1/1000
+imagem recebida em 439 ms
+arquivo FOTO_20261222_031321_339.jpg: criar 3 ms, gravar 30 ms, publicar 197 ms
+salvo FOTO_20261222_031321_339.jpg 1856x1392 55 KB em 716 ms 
+foto exposta em 452 ms: ISO 1250 1/1000
+imagem recebida em 452 ms
+arquivo FOTO_20261222_031321_771.jpg: criar 3 ms, gravar 4 ms, publicar 29 ms
+salvo FOTO_20261222_031321_771.jpg 1856x1392 54 KB em 505 ms 
+foto exposta em 440 ms: ISO 1250 1/1000
+imagem recebida em 506 ms
+arquivo FOTO_20261222_031322_290.jpg: criar 5 ms, gravar 4 ms, publicar 32 ms
+salvo FOTO_20261222_031322_290.jpg 1856x1392 54 KB em 593 ms 
+foto exposta em 394 ms: ISO 1250 1/1000
+imagem recebida em 410 ms
+arquivo FOTO_20261222_031322_688.jpg: criar 8 ms, gravar 4 ms, publicar 89 ms
+salvo FOTO_20261222_031322_688.jpg 1856x1392 54 KB em 534 ms 

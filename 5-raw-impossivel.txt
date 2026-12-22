@@ -1,0 +1,58 @@
+--------- beginning of main
+Câmera Pro 2.0.32 em Google sdk_gphone64_x86_64, Android 15
+bordas: baixo 96, recorte [], tela 720x0
+== Câmera 0 (traseira) LEVEL_3
+          ISO [100, 1600]  exposição(ns) [1000, 300000000]  fila 8
+          capacidades 0, 1, 2, 5, 6, 4, 7, 3, 18, 19, 20
+          foco min 20.0  AF 0, 1, 2, 3, 4  AWB 0, 1, 2, 3, 5, 8
+          EV [-9, 9] passo 0.33333334  fps [15, 30]  de [15, 15], [5, 30], [15, 30], [30, 30]
+          matriz 1856x1392  ativa 1856x1392
+          JPEG 1856x1392  alta null  completo null  RAW 1856x1392  máxima null (do RAW: false)
+          altas JPEG 
+          altas RAW 
+          quadro mínimo(ms) JPEG 33 + espera 33  RAW 33 + espera 33
+          sensor completo -  JPEG -  RAW -
+          chaves de sessão com.google.pixel.experimental2017.request.disable_hdrplus, com.google.pixel.experimental2019.SensorModeFullFov, com.google.internal.Video60to30FPSThermalThrottle, com.google.internal.VideoFpsThrottle
+          ZSL false  mapa da lente true
+          chaves do fabricante -
+== Câmera 1 (frontal) FULL
+          ISO [100, 1000]  exposição(ns) [13611, 10319000832]  fila 8
+          capacidades 0, 5, 1, 6, 2, 11, 4, 16, 7, 3, 17, 18, 19, 20
+          foco min 10.204082  AF 0, 1, 2, 3, 4  AWB 1, 2, 3, 4, 5, 6, 7, 8, 0
+          EV [-24, 24] passo 0.16666667  fps [15, 30]  de [15, 15], [7, 30], [15, 30], [30, 30]
+          matriz 1920x1440  ativa 1920x1440
+          JPEG 1920x1440  alta null  completo 6048x4024  RAW 1920x1440  máxima 6048x4024 (do RAW: false)
+          altas JPEG 
+          altas RAW 
+          quadro mínimo(ms) JPEG 33 + espera 17  RAW 33 + espera 17
+          sensor completo 6048x4024  JPEG 6048x4024  RAW 6048x4024
+          chaves de sessão com.google.pixel.experimental2017.request.disable_hdrplus, com.google.pixel.experimental2019.SensorModeFullFov, com.google.internal.Video60to30FPSThermalThrottle, com.google.internal.VideoFpsThrottle
+          ZSL false  mapa da lente true
+          chaves do fabricante -
+abrindo câmera 0
+sessão pronta em 20 ms: prévia + RAW 1856x1392
+prévia 1024x768, saídas prévia + RAW 1856x1392
+bordas: baixo 96, recorte [], tela 720x1600
+foto exposta em 867 ms: ISO 100 1/147
+FALHA RAW no modo 0: prazo esgotado esperando o RAW
+sessão pronta em 368 ms: prévia + RAW 1856x1392
+prévia 1024x768, saídas prévia + RAW 1856x1392
+foto exposta em 5454 ms: ISO 100 1/147
+FALHA RAW no modo 1: prazo esgotado esperando o RAW
+sessão pronta em 327 ms: prévia + RAW 1856x1392
+prévia 1024x768, saídas prévia + RAW 1856x1392
+foto exposta em 10792 ms: ISO 100 1/147
+FALHA RAW no modo 2: prazo esgotado esperando o RAW
+sessão pronta em 230 ms: RAW 1856x1392
+prévia 1024x768, saídas RAW 1856x1392
+foto exposta em 15906 ms: ISO 100 1/147
+FALHA RAW no modo 3: prazo esgotado esperando o RAW
+sessão pronta em 131 ms: prévia + JPEG 1856x1392
+prévia 1024x768, saídas prévia + JPEG 1856x1392
+foto exposta em 22512 ms: ISO 100 1/147
+imagem recebida em 22518 ms
+arquivo FOTO_20261222_031353_740.jpg: criar 17 ms, gravar 9 ms, publicar 25 ms
+salvo FOTO_20261222_031353_740.jpg 1856x1392 58 KB em 22860 ms 
+sessão pronta em 341 ms: prévia + RAW 1856x1392
+aviso: O RAW não saiu desta vez. Salvei em JPEG comum para não perder a foto.
+prévia 1024x768, saídas prévia + RAW 1856x1392

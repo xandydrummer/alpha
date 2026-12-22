@@ -1,0 +1,30 @@
+          quadro mínimo(ms) JPEG 33 + espera 17  RAW 33 + espera 17
+          sensor completo 6048x4024  JPEG 6048x4024  RAW 6048x4024
+          chaves de sessão com.google.pixel.experimental2017.request.disable_hdrplus, com.google.pixel.experimental2019.SensorModeFullFov, com.google.internal.Video60to30FPSThermalThrottle, com.google.internal.VideoFpsThrottle
+          ZSL false  mapa da lente true
+          chaves do fabricante -
+abrindo câmera 0
+sessão pronta em 12 ms: prévia + JPEG 1856x1392 + RAW 1856x1392
+prévia 1024x768, saídas prévia + JPEG 1856x1392 + RAW 1856x1392
+fechando câmera 0
+abrindo câmera 0
+abrindo câmera 0
+abrindo câmera 0
+abrindo câmera 0
+abrindo câmera 0
+abrindo câmera 0
+sessão pronta em 16 ms: prévia + JPEG 1856x1392 + RAW 1856x1392
+prévia 1024x768, saídas prévia + JPEG 1856x1392 + RAW 1856x1392
+fechando câmera 0
+abrindo câmera 0
+sessão pronta em 22 ms: prévia + JPEG 1856x1392 + RAW 1856x1392
+prévia 1024x768, saídas prévia + JPEG 1856x1392 + RAW 1856x1392
+fechando câmera 0
+abrindo câmera 0
+abrindo câmera 0
+sessão pronta em 26 ms: prévia + RAW 1856x1392
+prévia 1024x768, saídas prévia + RAW 1856x1392
+fechando câmera 0
+abrindo câmera 0
+sessão pronta em 5 ms: prévia + RAW 1856x1392
+prévia 1024x768, saídas prévia + RAW 1856x1392

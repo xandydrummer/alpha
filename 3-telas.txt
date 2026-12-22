@@ -1,0 +1,5 @@
+--------- beginning of main
+foto exposta em 350 ms: ISO 1250 1/1000
+imagem recebida em 350 ms
+arquivo FOTO_20261222_031318_698.jpg: criar 19 ms, gravar 10 ms, publicar 105 ms
+salvo FOTO_20261222_031318_698.jpg 1856x1392 54 KB em 538 ms 

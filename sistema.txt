@@ -1,0 +1,37 @@
+12-22 03:15:22.569  6478  6478 W ummer.camerapro: Unexpected CPU variant for x86: x86_64.
+12-22 03:15:22.569  6478  6478 W ummer.camerapro: Known variants: atom, sandybridge, silvermont, goldmont, goldmont-plus, goldmont-without-sha-xsaves, tremont, kabylake, default
+12-22 03:15:22.571  6478  6478 E ummer.camerapro: Not starting debugger since process cannot load the jdwp agent.
+12-22 03:15:24.197   395  3567 W EmulatedCameraDeviceInfo: InitializeControlDefaults: No available post RAW boost! Setting default!
+12-22 03:15:24.205   395  3567 W EmulatedCameraDeviceInfo: InitializeControlDefaults: No available post RAW boost! Setting default!
+12-22 03:15:24.379     0     0 E SELinux : avc:  denied  { find } for pid=395 uid=1000 name=android.hardware.thermal.IThermal/default scontext=u:r:hal_camera_default:s0 tcontext=u:object_r:hal_thermal_service:s0 tclass=service_manager permissive=0
+12-22 03:15:24.229   585  1896 W PackageConfigPersister: App-specific configuration not found for packageName: com.xandydrummer.camerapro and userId: 0
+12-22 03:15:24.236   395  3567 W GCH_AidlCameraDeviceSession: Thermal AIDL service is not declared
+12-22 03:15:24.236   395  3567 E GCH_AidlCameraDeviceSession: RegisterThermalChangedCallback: thermal was not initialized.
+12-22 03:15:24.236   395  3567 W GCH_CameraDeviceSession: SetSessionCallback: Registering thermal callback failed: No such device(-19)
+12-22 03:15:24.266   490   560 W cameraserver: createSurfaceFromGbp: Camera 0 with consumer usage flag: 256: Forcing asynchronous mode forstream
+12-22 03:15:24.266   490   560 W cameraserver: createSurfaceFromGbp: Camera 0: Overriding format 0x1 to IMPLEMENTATION_DEFINED
+12-22 03:15:24.368   585  1896 W InputManager-JNI: Input channel object '7c4db69 Splash Screen com.xandydrummer.camerapro (client)' was disposed without first being removed with the input manager!
+12-22 03:15:24.503  6478  6509 W InteractionJankMonitor: Initializing without READ_DEVICE_CONFIG permission. enabled=true, interval=1, missedFrameThreshold=3, frameTimeThreshold=64, package=com.xandydrummer.camerapro
+12-22 03:15:30.715   585   645 W ActivityTaskManager: Force removing ActivityRecord{b17397 u0 com.xandydrummer.camerapro/.MainActivity t16}: app died, no saved state
+12-22 03:15:30.724   490   559 E cameraserver: getConsumerName failed to transact: -2147483646
+12-22 03:15:30.744   490   559 E cameraserver: getConsumerName failed to transact: -2147483646
+12-22 03:15:30.770   490  3297 E Camera3-OutputStream: returnBufferCheckedLocked: Stream 0: Error queueing buffer to native window: Unknown error 2147483646 (-2147483646)
+12-22 03:15:30.770   490  3297 E Camera3-OutputUtils: Can't return buffer to its stream: Unknown error 2147483646 (-2147483646)
+12-22 03:15:30.786   585   609 W ActivityTaskManager: Unable to send transaction to client proc com.xandydrummer.camerapro: no app thread
+12-22 03:15:30.794   490   561 E Camera3-OutputStream: returnBufferCheckedLocked: Stream 0: Error queueing buffer to native window: Unknown error 2147483646 (-2147483646)
+12-22 03:15:30.794   490   561 E Camera3-OutputUtils: Can't return buffer to its stream: Unknown error 2147483646 (-2147483646)
+12-22 03:15:30.813   585   602 W InputManager-JNI: Input channel object 'f604249 com.xandydrummer.camerapro/com.xandydrummer.camerapro.MainActivity (client)' was disposed without first being removed with the input manager!
+12-22 03:15:30.819   490  2256 E Camera3-OutputStream: returnBufferCheckedLocked: Stream 0: Error queueing buffer to native window: Broken pipe (-32)
+12-22 03:15:31.005   585  1318 E AppOps  : Operation not started: uid=10209 pkg=com.xandydrummer.camerapro(null) op=CAMERA
+12-22 03:15:31.122   490   559 W Camera3-OutputStream: disconnectLocked: While disconnecting stream 0 from native window, the native window died from under us
+12-22 03:15:31.122   490   559 W Camera3-OutputStream: disconnectLocked: While disconnecting stream 1 from native window, the native window died from under us
+12-22 03:15:31.126   490   560 E CameraServiceProxyWrapper: logClose: SessionStatsMap should contain camera 0 before it's closed
+12-22 03:15:31.126   490   560 E CameraService: binderDied: Java client's binder died, removing it from the list of active clients
+12-22 03:15:31.126   585   609 W ActivityTaskManager: Unable to send transaction to client proc com.xandydrummer.camerapro: no app thread
+12-22 03:15:31.132   490  3298 E CameraServiceProxyWrapper: logClose: SessionStatsMap should contain camera 0 before it's closed
+12-22 03:15:31.704   585  1973 W WindowManager: Exception thrown during dispatchAppVisibility Window{f604249 u0 com.xandydrummer.camerapro/com.xandydrummer.camerapro.MainActivity EXITING}
+12-22 03:15:32.897  6562  6562 W ummer.camerapro: Unexpected CPU variant for x86: x86_64.
+12-22 03:15:32.897  6562  6562 W ummer.camerapro: Known variants: atom, sandybridge, silvermont, goldmont, goldmont-plus, goldmont-without-sha-xsaves, tremont, kabylake, default
+12-22 03:15:32.902  6562  6562 E ummer.camerapro: Not starting debugger since process cannot load the jdwp agent.
+12-22 03:15:34.889   585  1107 W InputManager-JNI: Input channel object '63d7e46 Splash Screen com.xandydrummer.camerapro (client)' was disposed without first being removed with the input manager!
+12-22 03:15:35.643  6562  6597 W InteractionJankMonitor: Initializing without READ_DEVICE_CONFIG permission. enabled=true, interval=1, missedFrameThreshold=3, frameTimeThreshold=64, package=com.xandydrummer.camerapro
