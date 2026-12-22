@@ -8,7 +8,7 @@ toque() { adb shell input tap "$1" "$2"; sleep "${3:-1}"; }
 abrir() { adb shell am force-stop $PKG; sleep 1; adb shell am start -W -n $PKG/.MainActivity "$@" | grep -E "TotalTime|Error"; }
 diario() { adb logcat -d -s CameraPro:I | sed 's/^.*CameraPro *: //'; }
 esperar() {   # esperar <texto> <segundos>
-  for i in $(seq 1 "$2"); do diario | grep -q "$1" && return 0; adb shell pidof $PKG >/dev/null || { echo "O APP FECHOU"; return 1; }; sleep 1; done
+  for i in $(seq 1 "$2"); do diario 2>/dev/null | grep "$1" >/dev/null && return 0; adb shell pidof $PKG >/dev/null || { echo "O APP FECHOU"; return 1; }; sleep 1; done
   echo "nao apareceu: $1"; return 1
 }
 # Tela igual a do Poco C65 (720x1600), com os tres botoes de navegacao
@@ -29,7 +29,7 @@ echo "== 2. falhas simuladas: RAW some duas vezes e o gravador do Android quebra
 adb logcat -c
 abrir --ei perder_raw 2 --ez quebrar_dng true
 esperar "sessão pronta" 30 || erro=1; sleep 3
-toque 360 1280 3                     # formato RAW
+toque 360 1316 4                     # formato RAW
 toque 360 1430 1                     # disparo
 esperar "salvo .*dng" 60 || erro=1; sleep 1; foto falha-simulada
 adb logcat -c; toque 360 1430 1; esperar "salvo .*dng" 30 || erro=1     # a segunda ja deve usar o jeito certo
@@ -41,9 +41,13 @@ toque 360 500 1; foto tela-toque-foco
 adb shell input swipe 560 1140 440 1140 500; sleep 1; foto tela-iso-manual
 toque 210 1050; adb shell input swipe 400 1140 640 1140 700; sleep 1; foto tela-tempo
 toque 300 40; toque 420 40; toque 540 40 2; foto tela-ajudas
-toque 660 40 1; foto tela-menu; adb shell input keyevent BACK; sleep 1
-toque 560 1218 3; foto tela-acao
-toque 116 1430 3; foto tela-fotos; adb shell input keyevent BACK; sleep 1
+toque 660 40 4; foto tela-menu; adb shell input keyevent BACK; sleep 1
+toque 620 1242 4; foto tela-acao
+toque 116 1430 5; foto tela-fotos; adb shell input keyevent BACK; sleep 2
+echo "-- sair e voltar no meio de uma foto"
+adb logcat -c; adb shell input tap 360 1430; adb shell input keyevent HOME; sleep 3
+adb shell am start -W -n $PKG/.MainActivity >/dev/null; esperar "sessão pronta" 20 || erro=1
+sleep 2; adb logcat -c; toque 360 1430 1; esperar "salvo " 40 || erro=1; foto tela-volta
 diario > "$OUT/3-telas.txt"
 
 echo "== 4. uso baguncado: toques ao acaso"

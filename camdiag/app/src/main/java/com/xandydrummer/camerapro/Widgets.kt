@@ -158,7 +158,7 @@ class RulerView(context: Context) : View(context) {
 /** Histograma com os três canais de cor; o triângulo acende quando há áreas estouradas. */
 class HistogramView(context: Context) : View(context) {
     private var data: PreviewView.Analysis? = null
-    private val back = Paint().apply { color = 0x99000000.toInt() }
+    private val back = Paint().apply { color = 0xC0000000.toInt() }
     private val paints = listOf(0xB0FF5252.toInt(), 0xB04CD964.toInt(), 0xB0448AFF.toInt())
         .map { c -> Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c; style = Paint.Style.FILL } }
     private val alarm = Paint(Paint.ANTI_ALIAS_FLAG)

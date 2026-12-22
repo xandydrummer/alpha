@@ -14,7 +14,7 @@ echo no | "$AM" create avd -f -n teste -k "$IMG" -d pixel_5 >/dev/null
 CFG="$ANDROID_AVD_HOME/teste.avd/config.ini"
 { echo "hw.camera.back=emulated"; echo "hw.camera.front=emulated"; echo "hw.ramSize=3072"; echo "disk.dataPartition.size=4G"; } >> "$CFG"
 nohup "$SDK/emulator/emulator" -avd teste -no-window -no-audio -no-boot-anim -no-snapshot \
-  -gpu swiftshader_indirect -camera-back emulated -camera-front emulated -memory 3072 >/tmp/emulador.log 2>&1 &
+  -gpu swiftshader_indirect -camera-back emulated -camera-front emulated -memory 3072 -cores 4 >/tmp/emulador.log 2>&1 &
 sleep 8; echo "--- avds:"; "$SDK/emulator/emulator" -list-avds || true
 if ! timeout 150 "$SDK/platform-tools/adb" wait-for-device; then
   echo "emulador nao apareceu no adb"; tail -60 /tmp/emulador.log; ls -la "$HOME/.android/avd" "$HOME/.config/.android/avd" 2>&1; df -h /; exit 1

@@ -121,7 +121,7 @@ class Saver(private val context: Context) {
                     }
                     if (job.develop) attempt("JPEG máximo", errors) {
                         progress("Revelando em ${Caps.megapixels(Size(job.raw.width, job.raw.height))} MP")
-                        saved += develop(base, job, m ?: throw IllegalStateException("sem dados do sensor"))
+                        saved += develop(base, job, m ?: throw IllegalStateException("sem dados do sensor"), progress)
                     }
                 }
             } finally {
@@ -202,7 +202,7 @@ class Saver(private val context: Context) {
         return Saved(f.uri, f.name, DNG, size, f.bytes, thumb, note)
     }
 
-    private fun develop(base: String, job: SaveJob, meta: RawMeta): Saved {
+    private fun develop(base: String, job: SaveJob, meta: RawMeta, progress: (String) -> Unit): Saved {
         val t0 = SystemClock.elapsedRealtime()
         val dev = RawDeveloper(meta, job.raw!!.data)
         val gain = dev.matchBrightness(job.previewMean)
@@ -212,6 +212,7 @@ class Saver(private val context: Context) {
             val native = NativeDeveloper.run(dev, job.raw.data, bmp, cores)
             if (!native) dev.develop(minOf(cores, 6)) { x, y, w, h, px -> bmp.setPixels(px, 0, w, x, y, w, h) }
             val t1 = SystemClock.elapsedRealtime()
+            progress("Gravando ${Caps.megapixels(Size(bmp.width, bmp.height))} MP")
             val f = newFile("${base}_MAX.jpg", "image/jpeg") { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) }
             addExif(f.uri, meta)
             Diary.log("revelado em ${t1 - t0} ms${if (native) "" else " sem código nativo"} (ganho %.2f), JPEG em ${SystemClock.elapsedRealtime() - t1} ms".format(Locale.US, gain))
@@ -320,8 +321,11 @@ class Saver(private val context: Context) {
         val color2 = matrix(c.get(CameraCharacteristics.SENSOR_COLOR_TRANSFORM2))
         val forward1 = matrix(c.get(CameraCharacteristics.SENSOR_FORWARD_MATRIX1))
         val forward2 = matrix(c.get(CameraCharacteristics.SENSOR_FORWARD_MATRIX2))
-        val ccm = rowsToOne(matrix(r.get(CaptureResult.COLOR_CORRECTION_TRANSFORM)))
-            ?: rowsToOne((forward2 ?: forward1)?.let { multiply(XYZ_D50_TO_SRGB, it) })
+        // Alguns aparelhos devolvem uma matriz neutra, que deixaria a foto sem cor: aí vale a do sensor.
+        val used = rowsToOne(matrix(r.get(CaptureResult.COLOR_CORRECTION_TRANSFORM)))
+        val neutralMatrix = used != null && (0..8).all { it % 4 == 0 || kotlin.math.abs(used[it]) < 0.03f }
+        val calibrated = rowsToOne((forward2 ?: forward1)?.let { multiply(XYZ_D50_TO_SRGB, it) })
+        val ccm = used.takeIf { !neutralMatrix || calibrated == null } ?: calibrated
             ?: floatArrayOf(1.6f, -0.45f, -0.15f, -0.25f, 1.5f, -0.25f, -0.05f, -0.45f, 1.5f)
 
         val applied = c.get(CameraCharacteristics.SENSOR_INFO_LENS_SHADING_APPLIED) == true

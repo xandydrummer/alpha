@@ -55,7 +55,8 @@ class ViewerActivity : Activity() {
         }
         fun action(text: String, click: () -> Unit) = TextView(this).apply {
             this.text = text
-            textSize = 14f
+            textSize = 13f
+            maxLines = 1
             gravity = Gravity.CENTER
             setTextColor(Look.TEXT)
             background = android.graphics.drawable.GradientDrawable().apply { setColor(Look.CHIP); cornerRadius = 20 * d }
@@ -66,7 +67,9 @@ class ViewerActivity : Activity() {
             for (b in listOf(
                 action("Voltar") { finish() }, action("Compartilhar") { share() },
                 action("Abrir em…") { open() }, action("Apagar") { delete() }
-            )) addView(b, LinearLayout.LayoutParams(0, dp(42), 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+            )) addView(b, LinearLayout.LayoutParams(0, dp(42), if (b.text.length > 10) 1.4f else 1f).apply {
+                setMargins(dp(3), 0, dp(3), 0)
+            })
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
