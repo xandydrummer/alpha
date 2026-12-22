@@ -69,7 +69,17 @@ sleep 2; diario | tail -30 > "$OUT/4-aleatorio.txt"
 abrir; esperar "sessão pronta" 30 || { echo "nao voltou a abrir"; erro=1; }
 sleep 2; foto depois
 
+echo "== 5. recorte no meio da tela"
+adb shell am force-stop $PKG
+adb shell wm size reset; adb shell wm density reset
+adb shell cmd overlay enable-exclusive --category com.android.internal.display.cutout.emulation.tall; sleep 8
+adb logcat -c; abrir --es formato JPEG; esperar "sessão pronta" 30 || erro=1; sleep 4; foto recorte
+diario | grep bordas
+adb shell pm revoke $PKG android.permission.CAMERA; sleep 1; abrir; sleep 3; foto permissao
+adb shell pm grant $PKG android.permission.CAMERA
+
 adb logcat -d -b crash > "$OUT/quedas.txt"
+adb logcat -d | grep -iE "camera|imagereader|bufferqueue|surfacetexture" | grep -vE " (I|D|V) " | tail -200 > "$OUT/sistema.txt"
 if grep -q "Process: $PKG" "$OUT/quedas.txt"; then echo "HOUVE QUEDA"; grep -A25 "Process: $PKG" "$OUT/quedas.txt" | head -60; erro=1; fi
 echo "resultado: erro=$erro"
 exit $erro
