@@ -25,5 +25,6 @@ jobs:
         run: |
           adb shell dumpsys media.camera > /tmp/cam.txt || true
           echo "SONDA api=${{ matrix.api }} linhas=$(wc -l < /tmp/cam.txt)"
-          grep -nE "Number of camera devices|== Camera HAL device|supportedHardwareLevel|Provider|Facing" /tmp/cam.txt | head -40 | sed 's/^/SONDA /'
-          grep -n -A3 -E "android.request.availableCapabilities|android.sensor.info.sensitivityRange|android.sensor.info.exposureTimeRange|android.sensor.info.pixelArraySize|supportedHardwareLevel" /tmp/cam.txt | head -80 | sed 's/^/SONDA /'
+          grep -nE "Number of camera devices|== Camera HAL device|Provider|Facing" /tmp/cam.txt | head -30 | sed 's/^/SONDA /'
+          grep -A2 -E "request.availableCapabilities |info.sensitivityRange |info.exposureTimeRange |info.pixelArraySize |supportedHardwareLevel |request.pipelineMaxDepth |sync.maxLatency " /tmp/cam.txt | grep -v "^--" | head -90 | sed 's/^ */SONDA /'
+          grep -A60 -E "scaler.availableStreamConfigurations " /tmp/cam.txt | grep -E "\[(32|37|38) " | sort | uniq -c | head -12 | sed 's/^ */SONDA raw /'

@@ -3,6 +3,7 @@
 set -euo pipefail
 API="$1"
 SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+[ -n "${GITHUB_PATH:-}" ] && echo "$SDK/platform-tools" >> "$GITHUB_PATH"
 SM="$SDK/cmdline-tools/latest/bin/sdkmanager"
 AM="$SDK/cmdline-tools/latest/bin/avdmanager"
 export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
