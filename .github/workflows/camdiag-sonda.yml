@@ -8,11 +8,11 @@ permissions:
 jobs:
   sonda:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        api: [34]
+        api: [30, 31, 33, 34, 35]
     steps:
       - uses: actions/checkout@v4
       - name: KVM

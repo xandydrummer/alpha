@@ -5,12 +5,12 @@ API="$1"
 SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
 SM="$SDK/cmdline-tools/latest/bin/sdkmanager"
 AM="$SDK/cmdline-tools/latest/bin/avdmanager"
+export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
 IMG="system-images;android-$API;google_apis;x86_64"
 yes | "$SM" --licenses >/dev/null 2>&1 || true
 "$SM" --install "emulator" "platform-tools" "$IMG" >/dev/null
 echo no | "$AM" create avd -f -n teste -k "$IMG" -d pixel_5 >/dev/null
-CFG="$HOME/.android/avd/teste.avd/config.ini"
-[ -f "$CFG" ] || CFG="$HOME/.config/.android/avd/teste.avd/config.ini"
+CFG="$ANDROID_AVD_HOME/teste.avd/config.ini"
 { echo "hw.camera.back=emulated"; echo "hw.camera.front=emulated"; echo "hw.ramSize=3072"; echo "disk.dataPartition.size=4G"; } >> "$CFG"
 nohup "$SDK/emulator/emulator" -avd teste -no-window -no-audio -no-boot-anim -no-snapshot \
   -gpu swiftshader_indirect -camera-back emulated -camera-front emulated -memory 3072 >/tmp/emulador.log 2>&1 &
