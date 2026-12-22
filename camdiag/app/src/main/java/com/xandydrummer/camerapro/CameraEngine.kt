@@ -495,6 +495,9 @@ class CameraEngine(private val context: Context, private val store: Store, priva
                 OutputConfiguration(o).also {
                     if (p.full && Build.VERSION.SDK_INT >= 31 && o === jpegReader?.surface)
                         it.addSensorPixelModeUsed(CameraMetadata.SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION)
+                    // Horário do sensor em cada quadro da tela: é ele que liga a imagem à exposição que ela teve.
+                    if (o === previewSurface && Build.VERSION.SDK_INT >= 33)
+                        it.timestampBase = OutputConfiguration.TIMESTAMP_BASE_SENSOR
                 }
             }
             val config = SessionConfiguration(SessionConfiguration.SESSION_REGULAR, list, { cam.post(it) }, callback)

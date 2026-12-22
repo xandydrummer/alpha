@@ -121,6 +121,7 @@ class MainActivity : Activity(), CameraEngine.Events {
         params = Params(wb = store.loadParams().wb)
         mine = store.loadMine()
         Caps.forceDevelop = intent.getBooleanExtra("revelar", false)
+        intent.getStringExtra("formato")?.let { store.prefs.edit().putString("format", it).apply() }
         engine.loseRawUntil = intent.getIntExtra("perder_raw", 0)
         Saver.breakAndroidWriter = intent.getBooleanExtra("quebrar_dng", false)
         if (engine.loseRawUntil > 0) engine.forgetWays()
@@ -803,6 +804,8 @@ class MainActivity : Activity(), CameraEngine.Events {
         refreshValues()
     }
 
+    private var lastInsets = ""
+
     /** Recorte no meio da tela: os ícones ficam dos dois lados dele. Em outro lugar: a barra desce. */
     private fun fitInsets(insets: WindowInsets, column: View) {
         if (Build.VERSION.SDK_INT < 28) return
@@ -810,6 +813,9 @@ class MainActivity : Activity(), CameraEngine.Events {
         val cut = insets.displayCutout
         val w = resources.displayMetrics.widthPixels
         val rects = cut?.boundingRects ?: emptyList()
+        val note = "bordas: baixo $bottom, recorte $rects, tela ${resources.displayMetrics.widthPixels}x${column.rootView.height}"
+        if (note != lastInsets) Diary.log(note)
+        lastInsets = note
         val centered = rects.isNotEmpty() && rects.all { it.left > w * 0.34f && it.right < w * 0.66f }
         topGap.layoutParams = topGap.layoutParams.apply { width = if (centered) rects.maxOf { it.width() } + dp(8) else 0 }
         column.setPadding(0, if (centered) 0 else cut?.safeInsetTop ?: 0, 0, maxOf(bottom, cut?.safeInsetBottom ?: 0))

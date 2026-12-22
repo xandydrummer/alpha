@@ -88,6 +88,7 @@ class SelfTest(
                 adjust("(jeito antigo) ISO 400 com tempo ${Scales.shutterText(slow)}", 400, slow, count = false)
                 Exposure.limited = true
             }
+            flicker(c)
             // Arrastar rápido: dezenas de ajustes seguidos não podem formar fila.
             val t0 = now()
             for (round in 0 until 2) for (iso in c.isoSteps) {
@@ -131,6 +132,42 @@ class SelfTest(
             " (${fmt(e.lastFps)} quadros/s, brilho ${fmt(ui.preview.lastMean * 100)}%)"
         if (count) line(done && sensor < 1500, text) else lines += "• $text"
         progress()
+    }
+
+    /**
+     * Muda a exposição em quatro vezes e acompanha o brilho de cada quadro na tela. Ele deve ir direto
+     * de um valor ao outro; se passar do ponto e voltar, o usuário veria uma piscada.
+     */
+    private fun flicker(c: Caps) {
+        val e = ui.engine
+        set(Params())
+        wait(4000) { e.appliedSeq >= e.sentSeq && e.autoSettled }
+        Thread.sleep(400)
+        val light = e.autoLight
+        val low = Exposure.manual(light / 16, 4_000_000L, c, c.isoRange.lower * 2)
+        val high = Params(manual = true, iso = c.isoSteps[Scales.nearest(c.isoSteps, low.iso * 4)], expNs = low.expNs)
+        var worst = 0f
+        var seen = 0
+        for (p in listOf(high, low, high, low)) {
+            if (cancelled) return
+            val start = ui.preview.lastMean
+            val list = ArrayList<Float>()
+            ui.preview.trace = list
+            set(p)
+            wait(4000) { e.appliedSeq >= e.sentSeq }
+            Thread.sleep(500)
+            ui.preview.trace = null
+            val means = synchronized(list) { list.toList() }
+            if (means.size < 3) continue
+            val end = means.takeLast(2).average().toFloat()
+            val lo = minOf(start, end)
+            val hi = maxOf(start, end)
+            // O primeiro ajuste sai do automático; as referências só valem entre dois manuais.
+            if (seen++ > 0) worst = maxOf(worst, lo - means.min(), means.max() - hi)
+        }
+        val t = ui.preview.track
+        val matched = 100 * t.hits / maxOf(1, t.hits + t.misses)
+        line(worst < 0.10f, "troca sem piscar: desvio de ${fmt(worst * 100)}% no brilho ($matched% dos quadros casados)")
     }
 
     private fun photo(c: Caps, f: Format, p: Params) {

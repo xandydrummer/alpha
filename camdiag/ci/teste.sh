@@ -27,16 +27,15 @@ grep -q "AUTOTESTE FIM.*problemas=0" "$OUT/1-autoteste.txt" || erro=1
 
 echo "== 2. falhas simuladas: RAW some duas vezes e o gravador do Android quebra"
 adb logcat -c
-abrir --ei perder_raw 2 --ez quebrar_dng true
-esperar "sessão pronta" 30 || erro=1; sleep 3
-toque 360 1316 4                     # formato RAW
+abrir --ei perder_raw 2 --ez quebrar_dng true --es formato RAW
+esperar "sessão pronta" 30 || erro=1; sleep 3; foto falha-antes
 toque 360 1430 1                     # disparo
 esperar "salvo .*dng" 60 || erro=1; sleep 1; foto falha-simulada
 adb logcat -c; toque 360 1430 1; esperar "salvo .*dng" 30 || erro=1     # a segunda ja deve usar o jeito certo
 diario > "$OUT/2-falhas-segunda.txt"; cat "$OUT/2-falhas-segunda.txt" | tail -12
 
 echo "== 3. telas"
-adb logcat -c; abrir; esperar "sessão pronta" 30 || erro=1; sleep 4; foto tela-auto
+adb logcat -c; abrir --es formato JPEG; esperar "sessão pronta" 30 || erro=1; sleep 4; foto tela-auto
 toque 360 500 1; foto tela-toque-foco
 adb shell input swipe 560 1140 440 1140 500; sleep 1; foto tela-iso-manual
 toque 210 1050; adb shell input swipe 400 1140 640 1140 700; sleep 1; foto tela-tempo

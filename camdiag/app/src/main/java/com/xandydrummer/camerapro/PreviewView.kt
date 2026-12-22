@@ -24,6 +24,12 @@ class ExposureTrack {
     private var next = 0
     private var last = 0.0
 
+    /** Quantos quadros da tela tiveram o horário casado com o do sensor. */
+    @Volatile var hits = 0L
+        private set
+    @Volatile var misses = 0L
+        private set
+
     /** [done]: quadro já entregue. Só esses servem de referência quando não há casamento exato de horário. */
     @Synchronized
     fun put(time: Long, exposure: Double, done: Boolean) {
@@ -40,7 +46,11 @@ class ExposureTrack {
     /** Valor do quadro [time]; se ele não estiver na lista, o mais recente conhecido. */
     @Synchronized
     fun get(time: Long): Double {
-        for (i in times.indices) if (times[i] == time) return values[i]
+        for (i in times.indices) if (times[i] == time) {
+            hits++
+            return values[i]
+        }
+        misses++
         return last
     }
 
@@ -89,6 +99,9 @@ class PreviewView(context: Context) : GLSurfaceView(context), GLSurfaceView.Rend
     @Volatile var cycleMs = 0f
         private set
     private var lastDrawAt = 0L
+
+    /** Autoteste: guarda o brilho de todos os quadros, para achar piscadas. */
+    @Volatile var trace: ArrayList<Float>? = null
 
     var onTexture: ((SurfaceTexture) -> Unit)? = null
     var onAnalysis: ((Analysis) -> Unit)? = null
@@ -207,7 +220,7 @@ class PreviewView(context: Context) : GLSurfaceView(context), GLSurfaceView.Rend
         val k = gain.pow(1 / 2.2).toFloat()
 
         val now = SystemClock.elapsedRealtime()
-        if (now - lastProbe > 90) {
+        if (now - lastProbe > 90 || trace != null) {
             lastProbe = now
             measure(k)
         }
@@ -276,6 +289,7 @@ class PreviewView(context: Context) : GLSurfaceView(context), GLSurfaceView.Rend
         }
         val mean = sum / 256f / (PW * PH) / 255f
         lastMean = mean
+        trace?.let { synchronized(it) { it.add(mean) } }
         val result = Analysis(r, g, b, mean)
         main.post { onAnalysis?.invoke(result) }
     }
