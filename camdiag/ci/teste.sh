@@ -49,6 +49,15 @@ adb shell am start -W -n $PKG/.MainActivity >/dev/null; esperar "sessão pronta"
 sleep 2; adb logcat -c; toque 360 1430 1; esperar "salvo " 40 || erro=1; foto tela-volta
 diario > "$OUT/3-telas.txt"
 
+echo "-- quatro disparos seguidos"
+adb logcat -c; for i in 1 2 3 4; do adb shell input tap 360 1430; done; sleep 12
+n=$(diario | grep -c "^salvo "); echo "fotos salvas: $n de 4"; [ "$n" = 4 ] || erro=1
+echo "-- RAW impossivel: tem de sobrar um JPEG"
+adb logcat -c; abrir --ei perder_raw 9 --es formato RAW; esperar "sessão pronta" 30 || erro=1; sleep 3
+toque 360 1430 1; esperar "salvo .*jpg" 90 || erro=1; sleep 2; foto raw-impossivel; diario > "$OUT/5-raw-impossivel.txt"
+grep -E "FALHA|salvo|aviso" "$OUT/5-raw-impossivel.txt"
+abrir --es formato RAW; esperar "sessão pronta" 30; sleep 5; foto miniatura-raw; toque 116 1430 6; foto fotos-raw
+
 echo "== 4. uso baguncado: toques ao acaso"
 adb logcat -c
 adb shell monkey -p $PKG --pct-touch 75 --pct-motion 15 --pct-appswitch 5 --pct-syskeys 0 --pct-majornav 5 --throttle 60 -s 7 1500 2>&1 | tail -3

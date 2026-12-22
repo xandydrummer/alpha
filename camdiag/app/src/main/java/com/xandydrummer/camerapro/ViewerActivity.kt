@@ -157,20 +157,23 @@ class ViewerActivity : Activity() {
         /** Abre a foto reduzida para caber em [target] pixels; RAW usa a revelação do próprio Android. */
         fun load(context: Context, item: Saver.Item, target: Int): Bitmap? = try {
             val r = context.contentResolver
+            val turn = r.openInputStream(item.uri)?.use {
+                when (ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) { 6 -> 90; 3 -> 180; 8 -> 270; else -> 0 }
+            } ?: 0
             if (item.name.endsWith(".dng") && Build.VERSION.SDK_INT >= 28) {
-                android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(r, item.uri)) { d, i, _ ->
+                val b = android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(r, item.uri)) { d, i, _ ->
                     d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
                     val n = max(i.size.width, i.size.height) / target
                     if (n > 1) d.setTargetSampleSize(n)
                 }
+                // O Android abre o RAW deitado; só gira se ele ainda não veio em pé.
+                val lying = b.width > b.height
+                if ((turn == 90 || turn == 270) && !lying) b else Saver.upright(b, turn)
             } else {
                 val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 r.openInputStream(item.uri)?.use { BitmapFactory.decodeStream(it, null, o) }
                 val s = BitmapFactory.Options().apply { inSampleSize = Saver.sample(Size(o.outWidth, o.outHeight), target) }
                 val b = r.openInputStream(item.uri)?.use { BitmapFactory.decodeStream(it, null, s) }
-                val turn = r.openInputStream(item.uri)?.use {
-                    when (ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) { 6 -> 90; 3 -> 180; 8 -> 270; else -> 0 }
-                } ?: 0
                 b?.let { Saver.upright(it, turn) }
             }
         } catch (t: Throwable) {

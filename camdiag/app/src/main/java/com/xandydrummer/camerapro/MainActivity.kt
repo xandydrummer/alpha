@@ -124,7 +124,11 @@ class MainActivity : Activity(), CameraEngine.Events {
         intent.getStringExtra("formato")?.let { store.prefs.edit().putString("format", it).apply() }
         engine.loseRawUntil = intent.getIntExtra("perder_raw", 0)
         Saver.breakAndroidWriter = intent.getBooleanExtra("quebrar_dng", false)
-        if (engine.loseRawUntil > 0) engine.forgetWays()
+        // O que se aprendeu sobre o aparelho vale só para a versão que aprendeu.
+        if (engine.loseRawUntil > 0 || store.prefs.getString("versao", "") != version()) {
+            engine.forgetWays()
+            store.prefs.edit().putString("versao", version()).apply()
+        }
         format = runCatching { Format.valueOf(store.prefs.getString("format", "JPEG")!!) }.getOrDefault(Format.JPEG)
         sensors = getSystemService(SensorManager::class.java)
         buildUi()
@@ -603,7 +607,8 @@ class MainActivity : Activity(), CameraEngine.Events {
         testScroll.visibility = View.VISIBLE
         testPanel.text = "Testando a câmera…\nDeixe o celular parado, apontado para um lugar iluminado."
         test = SelfTest(this, keep) { text, finished ->
-            testPanel.text = if (finished) "$text\n\nToque aqui para compartilhar o relatório" else text
+            testPanel.text = if (finished) "TOQUE AQUI PARA ENVIAR O RELATÓRIO\n\n$text" else text
+            if (finished) testScroll.scrollTo(0, 0)
             if (finished) {
                 test = null
                 testPanel.setOnClickListener {

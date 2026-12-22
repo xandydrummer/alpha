@@ -58,6 +58,8 @@ class Caps(val id: String, val c: CameraCharacteristics) {
     val sensorOrientation: Int = c.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
     val active: Rect = c.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE) ?: Rect(0, 0, 4000, 3000)
     val flash: Boolean = c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+    val shadingMap: Boolean = c.get(CameraCharacteristics.STATISTICS_INFO_AVAILABLE_LENS_SHADING_MAP_MODES)
+        ?.contains(CameraMetadata.STATISTICS_LENS_SHADING_MAP_MODE_ON) == true
     val zsl: Boolean = c.availableCaptureRequestKeys.contains(CaptureRequest.CONTROL_ENABLE_ZSL)
     val pipelineDepth: Int = c.get(CameraCharacteristics.REQUEST_PIPELINE_MAX_DEPTH)?.toInt() ?: 8
     val aperture: Float = c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_APERTURES)?.firstOrNull() ?: 0f
@@ -163,7 +165,7 @@ class Caps(val id: String, val c: CameraCharacteristics) {
         if (Build.VERSION.SDK_INT >= 28) {
             append("chaves de sessão ${c.availableSessionKeys?.joinToString { it.name.substringAfterLast("android.") } ?: "-"}\n")
         }
-        append("ZSL $zsl\n")
+        append("ZSL $zsl  mapa da lente $shadingMap\n")
         val hints = listOf("remosaic", "quad", "superres", "super_res", "highres", "fullsize", "full_size", "50m", "rawsize", "manual")
         val vendor = (c.keys.map { it.name } + c.availableCaptureRequestKeys.map { it.name })
             .filter { n -> !n.startsWith("android.") && hints.any { n.lowercase(Locale.US).contains(it) } }

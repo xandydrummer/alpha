@@ -34,6 +34,7 @@ class SelfTest(
         val before = ui.params
         val format = ui.format
         val front = ui.caps?.front == true
+        ui.engine.forgetWays()                    // testa desde o começo o que funciona no aparelho
         try {
             title("Teste da Câmera Pro ${ui.version()}")
             camera()
@@ -47,7 +48,7 @@ class SelfTest(
         }
         Exposure.limited = true
         main { ui.pickFormat(format); ui.set(before) }
-        lines += "Resultado: $good certos, $bad com problema"
+        lines.add(0, "Resultado: $good certos, $bad com problema\n")
         Diary.log("AUTOTESTE FIM certos=$good problemas=$bad")
         if (!cancelled) main { show(lines.joinToString("\n"), true) }
     }

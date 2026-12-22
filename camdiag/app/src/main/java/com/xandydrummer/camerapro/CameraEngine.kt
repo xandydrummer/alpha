@@ -375,7 +375,9 @@ class CameraEngine(private val context: Context, private val store: Store, priva
         /** Para a prévia antes de fotografar. */
         val pause: Boolean = false,
         /** O JPEG sai da revelação do RAW. */
-        val develop: Boolean = false
+        val develop: Boolean = false,
+        /** Último recurso: um JPEG comum, para não perder a foto. Não é o que foi pedido, então avisa. */
+        val rescue: Boolean = false
     )
 
     /** Jeitos possíveis para cada formato, do mais simples ao mais insistente. */
@@ -390,17 +392,18 @@ class CameraEngine(private val context: Context, private val store: Store, priva
             )
         }
         val simple = listOf(Way(jpeg), Way(jpeg, withPreview = true), Way(jpeg, withPreview = true, pause = true))
+        val rescue = listOf(Way(jpeg, rescue = true))
         return when (f) {
             Format.JPEG -> simple
-            Format.RAW -> if (c.raw == null) simple else fromRaw(false)
+            Format.RAW -> if (c.raw == null) simple else fromRaw(false) + rescue
             Format.RAW_JPEG -> if (c.raw == null) simple else
-                listOf(Way(Plan(true, c.jpeg, c.raw)), Way(Plan(true, c.jpeg, c.raw), withPreview = true)) + fromRaw(true)
+                listOf(Way(Plan(true, c.jpeg, c.raw)), Way(Plan(true, c.jpeg, c.raw), withPreview = true)) + fromRaw(true) + rescue
             Format.MAX -> {
                 val full = c.jpegFull?.let { Plan(true, it, null, full = true) }
                 val high = c.jpegHigh?.let { Plan(true, it, null) }
                 (if (full != null) listOf(Way(full), Way(full, pause = true)) else emptyList()) +
                     (if (c.maxFromRaw) fromRaw(true) else emptyList()) +
-                    (if (high != null) listOf(Way(high), Way(high, withPreview = true, pause = true)) else emptyList()) + simple
+                    (if (high != null) listOf(Way(high), Way(high, withPreview = true, pause = true)) else emptyList()) + rescue
             }
         }
     }
@@ -812,7 +815,7 @@ class CameraEngine(private val context: Context, private val store: Store, priva
                 // Fila de fotos prontas só no automático: no manual ela traria uma foto com o ajuste anterior.
                 b.set(CaptureRequest.CONTROL_ENABLE_ZSL, !s.params.manual && !s.needRaw)
             }
-            if (s.needRaw) b.set(
+            if (s.needRaw && c.shadingMap) b.set(
                 CaptureRequest.STATISTICS_LENS_SHADING_MAP_MODE, CameraMetadata.STATISTICS_LENS_SHADING_MAP_MODE_ON
             )
             if (s.way.pause && s.way.plan.preview) {
@@ -820,12 +823,14 @@ class CameraEngine(private val context: Context, private val store: Store, priva
                 session.abortCaptures()
             }
             session.capture(b.build(), ShotCallback(s), cam)
-            val exposure = if (s.params.manual) s.params.expNs / 1_000_000 else 200
-            armDeadline(s, 5000 + exposure * 4)
+            // Primeiro jeito: desiste logo. Os seguintes ganham mais tempo, caso o aparelho seja só lento.
+            armDeadline(s, 4000 + 1500L * minOf(s.index, 2) + 4 * exposureMs(s))
         } catch (e: Exception) {
             fail(s, "pedido recusado: ${e.message}")
         }
     }
+
+    private fun exposureMs(s: Shot): Long = if (s.params.manual) s.params.expNs / 1_000_000 else 200
 
     private var deadline: Runnable? = null
 
@@ -861,6 +866,8 @@ class CameraEngine(private val context: Context, private val store: Store, priva
                 if (abs(ratio - 1) > 0.3) Diary.log("ATENÇÃO: pedido era ISO ${s.params.iso} ${Scales.shutterText(s.params.expNs)}")
             }
             complete(s)
+            // Com os dados em mãos, a imagem chega em seguida; se não chegar, ela se perdeu.
+            if (shot === s) armDeadline(s, 2500 + 1000L * minOf(s.index, 2) + (if (s.needJpeg) 2000 else 0) + exposureMs(s))
         }
 
         override fun onCaptureFailed(x: CameraCaptureSession, r: CaptureRequest, f: CaptureFailure) =
@@ -928,7 +935,7 @@ class CameraEngine(private val context: Context, private val store: Store, priva
         shot = null
         lastFrameAt = now()
         Diary.log("imagem recebida em ${now() - s.began} ms")
-        if (s.index > 0 && store.prefs.getInt(wayKey(s.format), 0) != s.index) {
+        if (s.index > 0 && !s.way.rescue && store.prefs.getInt(wayKey(s.format), 0) != s.index) {
             store.prefs.edit().putInt(wayKey(s.format), s.index).apply()
             Diary.log("guardado: neste aparelho ${s.format} funciona no modo ${s.index}")
         }
@@ -948,6 +955,7 @@ class CameraEngine(private val context: Context, private val store: Store, priva
                 main.post {
                     if (saved.isNotEmpty()) events.onSaved(saved, took)
                     if (errors.isNotEmpty()) events.onProblem("Não gravou ${errors.joinToString("; ")}")
+                    else if (s.way.rescue) events.onProblem("O RAW não saiu desta vez. Salvei em JPEG para não perder a foto.")
                     if (!busy) events.onBusy(false, null)
                 }
                 guarded("próxima foto") { next() }
