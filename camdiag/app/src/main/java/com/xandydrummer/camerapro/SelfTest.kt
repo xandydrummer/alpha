@@ -51,7 +51,8 @@ class SelfTest(
         main { ui.pickFormat(format); ui.set(before) }
         lines.add(0, "Resultado: $good certos, $bad com problema\n")
         Diary.log("AUTOTESTE FIM certos=$good problemas=$bad")
-        if (!cancelled) main { show(lines.joinToString("\n"), true) }
+        if (cancelled) lines.add(0, "Teste interrompido: o app saiu da tela. Abra e teste de novo.\n")
+        main { show(lines.joinToString("\n"), true) }
     }
 
     /** RAW do tamanho de um sensor de 12,5 MP, fabricado aqui: confere memória e tempo sem depender da câmera. */
@@ -284,6 +285,7 @@ class SelfTest(
     }
 
     private fun line(ok: Boolean, t: String) {
+        if (cancelled) return                     // app foi para o fundo: não é defeito da câmera
         if (ok) good++ else bad++
         lines += (if (ok) "✓ " else "✗ ") + t
         Diary.log("AUTOTESTE ${if (ok) "OK" else "FALHOU"} $t")

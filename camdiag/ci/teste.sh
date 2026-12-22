@@ -14,6 +14,9 @@ esperar() {   # esperar <texto> <segundos>
 # Tela igual a do Poco C65 (720x1600), com os tres botoes de navegacao
 adb shell wm size 720x1600; adb shell wm density 320
 adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton >/dev/null 2>&1
+adb shell cmd overlay enable com.android.internal.display.cutout.emulation.tall >/dev/null 2>&1
+adb shell settings put global hide_error_dialogs 1
+sleep 8
 adb install -r -g "$APK" || exit 1
 adb logcat -G 16M; adb logcat -c; erro=0
 
