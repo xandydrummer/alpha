@@ -30,6 +30,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
+          # Guarda as bibliotecas também neste ramo, para não baixar tudo a cada compilação.
+          cache-read-only: false
 
       - name: Compilar
         working-directory: camdiag
