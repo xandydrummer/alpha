@@ -682,7 +682,7 @@ class MainActivity : Activity(), CameraEngine.Events {
         }
         val frame = PreviewFrame(this).apply {
             addView(preview)
-            addView(overlay)
+            addView(this@MainActivity.overlay)
             addView(hud)
         }
         overlay.setOnTouchListener { v, e ->
