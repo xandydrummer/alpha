@@ -41,7 +41,7 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
 
       - name: Ligar emulador
-        run: camdiag/ci/emulador.sh 35
+        run: camdiag/ci/emulador.sh 31
 
       - name: Testar
         run: camdiag/ci/teste.sh camdiag/app/build/outputs/apk/release/app-release.apk saida

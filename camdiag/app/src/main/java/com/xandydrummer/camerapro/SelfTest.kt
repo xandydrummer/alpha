@@ -47,10 +47,54 @@ class SelfTest(
             line(false, "teste interrompido: $t")
         }
         Exposure.limited = true
+        if (keep && !cancelled) bigRaw()
         main { ui.pickFormat(format); ui.set(before) }
         lines.add(0, "Resultado: $good certos, $bad com problema\n")
         Diary.log("AUTOTESTE FIM certos=$good problemas=$bad")
         if (!cancelled) main { show(lines.joinToString("\n"), true) }
+    }
+
+    /** RAW do tamanho de um sensor de 12,5 MP, fabricado aqui: confere memória e tempo sem depender da câmera. */
+    private fun bigRaw() = try {
+        val w = 4080
+        val h = 3072
+        val buf = java.nio.ByteBuffer.allocateDirect(w * h * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val row = ShortArray(w)
+        val out = buf.asShortBuffer()
+        for (y in 0 until h) {
+            for (x in 0 until w) row[x] = (64 + (x + y) * 900 / (w + h)).toShort()
+            out.put(row)
+        }
+        val m = RawMeta(
+            w, h, 0, FloatArray(4) { 64f }, 1023f, floatArrayOf(1.9f, 1f, 1.7f),
+            floatArrayOf(1.6f, -0.4f, -0.2f, -0.2f, 1.5f, -0.3f, 0f, -0.5f, 1.5f),
+            Array(4) { FloatArray(17 * 13) { 1.2f } }, 17, 13, 0.0005f, 0.000002f, orientation = 6
+        )
+        val dev = RawDeveloper(m, buf)
+        val t0 = now()
+        val bmp = android.graphics.Bitmap.createBitmap(dev.outWidth, dev.outHeight, android.graphics.Bitmap.Config.ARGB_8888)
+        val native = NativeDeveloper.run(dev, buf, bmp, Runtime.getRuntime().availableProcessors())
+        val t1 = now()
+        var bytes = 0L
+        val sink = object : java.io.OutputStream() {
+            override fun write(b: Int) { bytes++ }
+            override fun write(b: ByteArray, off: Int, len: Int) { bytes += len }
+        }
+        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, sink)
+        val jpeg = bytes
+        val t2 = now()
+        bytes = 0
+        DngWriter.write(sink, m, buf)
+        // A imagem é um degradê: os cantos provam que ela saiu inteira e na posição certa.
+        val dark = android.graphics.Color.green(bmp.getPixel(dev.outWidth - 20, 20))
+        val light = android.graphics.Color.green(bmp.getPixel(20, dev.outHeight - 20))
+        line(
+            native && dark < 60 && light > 180 && bytes > w.toLong() * h * 2,
+            "RAW de 12,5 MP: revelar ${t1 - t0} ms, JPEG ${t2 - t1} ms (${jpeg / 1024} KB), DNG ${bytes / 1024} KB em ${now() - t2} ms, cantos $dark/$light"
+        )
+        bmp.recycle()
+    } catch (t: Throwable) {
+        line(false, "RAW de 12,5 MP: $t")
     }
 
     private fun hasOther(): Boolean = Caps.list(ui).size > 1
