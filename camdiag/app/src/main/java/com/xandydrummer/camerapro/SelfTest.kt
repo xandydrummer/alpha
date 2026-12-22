@@ -128,7 +128,7 @@ class SelfTest(
         val sensor = now() - t0
         Thread.sleep(150)
         val text = "$name: tela ${ui.preview.screenDelayMs} ms, sensor ${if (done) "$sensor ms" else "NÃO OBEDECEU"}" +
-            " (${fmt(e.lastFps)} qps, brilho ${fmt(ui.preview.lastMean * 100)}%)"
+            " (${fmt(e.lastFps)} quadros/s, brilho ${fmt(ui.preview.lastMean * 100)}%)"
         if (count) line(done && sensor < 1500, text) else lines += "• $text"
         progress()
     }

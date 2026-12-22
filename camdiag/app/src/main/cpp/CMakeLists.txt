@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.18)
+project(revelar CXX)
+set(CMAKE_CXX_STANDARD 17)
+add_library(revelar SHARED ponte.cpp)
+target_compile_options(revelar PRIVATE -O3 -ffast-math -fno-math-errno -Wall)
+target_link_options(revelar PRIVATE -Wl,-z,max-page-size=16384)
+target_link_libraries(revelar jnigraphics)

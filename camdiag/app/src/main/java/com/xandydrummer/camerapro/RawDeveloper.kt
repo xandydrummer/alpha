@@ -56,7 +56,7 @@ class RawDeveloper(private val m: RawMeta, pixels: ByteBuffer) {
     private val fracX = FloatArray(w)
 
     /** Curva de tons indexada pela raiz do sinal (mais precisão nas sombras). */
-    private val tone = FloatArray(LUT)
+    internal val tone = FloatArray(LUT)
 
     init {
         val r = m.pattern.indexOf(0)
@@ -204,6 +204,22 @@ class RawDeveloper(private val m: RawMeta, pixels: ByteBuffer) {
 
     private fun toneAt(v: Float): Float =
         if (v <= 0f) tone[0] else tone[(sqrt(min(1f, v)) * (LUT - 1) + 0.5f).toInt()]
+
+    // ------------------------------------------------------------------ dados para a versão nativa
+
+    internal fun nativeInts(threads: Int) = intArrayOf(
+        stride, w, h, m.orientation, m.pattern[0], m.pattern[1], m.pattern[2], m.pattern[3],
+        m.shadingW, m.shadingH, threads, m.height
+    )
+
+    internal fun nativeFloats(): FloatArray =
+        m.black + scale + gains + m.ccm + floatArrayOf(m.noiseS, m.noiseO)
+
+    internal fun nativeShading(): FloatArray? =
+        m.shading?.let { c -> FloatArray(c.sumOf { it.size }).also { out ->
+            var at = 0
+            for (x in c) { x.copyInto(out, at); at += x.size }
+        } }
 
     // ------------------------------------------------------------------ revelação completa
 

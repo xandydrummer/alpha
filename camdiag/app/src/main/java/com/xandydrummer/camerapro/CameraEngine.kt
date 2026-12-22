@@ -2,6 +2,7 @@ package com.xandydrummer.camerapro
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.ImageFormat
 import android.graphics.Rect
 import android.graphics.SurfaceTexture
@@ -49,6 +50,7 @@ class CameraEngine(private val context: Context, private val store: Store, priva
         fun onFrame(info: FrameInfo)
         fun onShutter()
         fun onBusy(busy: Boolean, text: String?)
+        fun onTaken(thumb: Bitmap, raw: Boolean)
         fun onSaved(photos: List<Saved>, tookMs: Long)
         fun onProblem(text: String)
         fun onFocus(state: Int)
@@ -569,11 +571,11 @@ class CameraEngine(private val context: Context, private val store: Store, priva
         if (c.aeRegions) b.set(CaptureRequest.CONTROL_AE_REGIONS, if (area != null) arrayOf(area) else null)
     }
 
-    private fun manual(b: CaptureRequest.Builder, iso: Int, expNs: Long) {
+    private fun manual(b: CaptureRequest.Builder, iso: Int, expNs: Long, minFrame: Long = Exposure.FAST_NS) {
         b.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_OFF)
         b.set(CaptureRequest.SENSOR_SENSITIVITY, iso)
         b.set(CaptureRequest.SENSOR_EXPOSURE_TIME, expNs)
-        b.set(CaptureRequest.SENSOR_FRAME_DURATION, max(Exposure.FAST_NS, expNs))
+        b.set(CaptureRequest.SENSOR_FRAME_DURATION, max(minFrame, expNs))
     }
 
     private fun automatic(b: CaptureRequest.Builder, c: Caps, p: Params) {
@@ -789,10 +791,10 @@ class CameraEngine(private val context: Context, private val store: Store, priva
             when {
                 s.params.manual -> manual(
                     b, s.params.iso.coerceIn(c.isoRange.lower, c.isoRange.upper),
-                    s.params.expNs.coerceIn(c.expRange.lower, c.expRange.upper)
+                    s.params.expNs.coerceIn(c.expRange.lower, c.expRange.upper), c.stillFrameNs(s.way.plan.jpeg, s.way.plan.raw)
                 )
                 // Sem prévia não há medição de luz: usa a última exposição automática conhecida.
-                !s.way.plan.preview -> manual(b, lastIso, lastExp)
+                !s.way.plan.preview -> manual(b, lastIso, lastExp, c.stillFrameNs(null, s.way.plan.raw))
                 else -> automatic(b, c, s.params)
             }
             if (s.way.plan.full && Build.VERSION.SDK_INT >= 31) {
@@ -933,7 +935,9 @@ class CameraEngine(private val context: Context, private val store: Store, priva
             develop = s.way.develop, rotation = s.rotation, previewMean = s.mean
         )
         saving++
-        saver.save(job, { text -> main.post { events.onBusy(true, text) } }) { saved, errors ->
+        saver.save(
+            job, { b, raw -> main.post { events.onTaken(b, raw) } }, { text -> main.post { events.onBusy(true, text) } }
+        ) { saved, errors ->
             cam.post {
                 saving--
                 val took = now() - s.began

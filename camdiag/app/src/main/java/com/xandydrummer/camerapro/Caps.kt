@@ -117,6 +117,14 @@ class Caps(val id: String, val c: CameraCharacteristics) {
             ?: Size(640, 480)
     }
 
+    /** Menor tempo de quadro que a câmera aceita para uma foto com estas saídas. */
+    fun stillFrameNs(jpegSize: Size?, rawSize: Size?): Long = max(
+        Exposure.FAST_NS, max(
+            jpegSize?.let { map?.getOutputMinFrameDuration(ImageFormat.JPEG, it) } ?: 0L,
+            rawSize?.let { map?.getOutputMinFrameDuration(ImageFormat.RAW_SENSOR, it) } ?: 0L
+        )
+    )
+
     val levelName: String = when (c.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)) {
         CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY -> "LEGACY"
         CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED -> "LIMITED"

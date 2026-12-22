@@ -93,13 +93,20 @@ class Saver(private val context: Context) {
     private val io = Executors.newSingleThreadExecutor { Thread(it, "gravar") }
     private val resolver: ContentResolver = context.contentResolver
 
-    /** [progress] avisa o que está sendo gravado; [done] traz o que foi salvo e o que falhou. */
-    fun save(job: SaveJob, progress: (String) -> Unit, done: (List<Saved>, List<String>) -> Unit) {
+    /**
+     * [early] entrega a miniatura antes de gravar; [progress] avisa o que está sendo gravado;
+     * [done] traz o que foi salvo e o que falhou.
+     */
+    fun save(
+        job: SaveJob, early: (Bitmap, Boolean) -> Unit, progress: (String) -> Unit,
+        done: (List<Saved>, List<String>) -> Unit
+    ) {
         io.execute {
             val saved = ArrayList<Saved>()
             val errors = ArrayList<String>()
             val base = "FOTO_" + SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
             try {
+                quickLook(job)?.let { early(it, job.writeDng) }
                 if (job.jpeg != null) attempt("JPEG", errors) {
                     progress("Gravando JPEG")
                     saved += writeJpeg(base, job.jpeg, job.jpegSize)
@@ -126,6 +133,22 @@ class Saver(private val context: Context) {
 
     fun shutdown() = io.shutdown()
 
+    private fun quickLook(job: SaveJob): Bitmap? = try {
+        if (job.jpeg != null) thumbOf(job.jpeg, job.jpegSize ?: Size(4000, 3000)) else {
+            val dev = RawDeveloper(metaOf(job), job.raw!!.data)
+            dev.matchBrightness(job.previewMean)
+            bitmap(dev.thumb(320, true))
+        }
+    } catch (t: Throwable) {
+        Diary.log("sem miniatura rápida: $t")
+        null
+    }
+
+    private fun thumbOf(jpeg: ByteArray, size: Size): Bitmap? {
+        val s = BitmapFactory.Options().apply { inSampleSize = sample(size, 320) }
+        return BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, s)?.let { upright(it, exifRotation(jpeg)) }
+    }
+
     private inline fun attempt(what: String, errors: MutableList<String>, block: () -> Unit) {
         try {
             block()
@@ -142,12 +165,7 @@ class Saver(private val context: Context) {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(data, 0, data.size, o)
         val real = if (o.outWidth > 0) Size(o.outWidth, o.outHeight) else size ?: Size(0, 0)
-        val thumb = try {
-            val s = BitmapFactory.Options().apply { inSampleSize = sample(real, 320) }
-            BitmapFactory.decodeByteArray(data, 0, data.size, s)?.let { upright(it, exifRotation(data)) }
-        } catch (t: Throwable) {
-            null
-        }
+        val thumb = try { thumbOf(data, real) } catch (t: Throwable) { null }
         return Saved(f.uri, f.name, "image/jpeg", real, f.bytes, thumb, "")
     }
 
@@ -190,13 +208,13 @@ class Saver(private val context: Context) {
         val gain = dev.matchBrightness(job.previewMean)
         val bmp = Bitmap.createBitmap(dev.outWidth, dev.outHeight, Bitmap.Config.ARGB_8888)
         try {
-            dev.develop(Runtime.getRuntime().availableProcessors().coerceIn(2, 6)) { x, y, w, h, px ->
-                bmp.setPixels(px, 0, w, x, y, w, h)
-            }
+            val cores = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
+            val native = NativeDeveloper.run(dev, job.raw.data, bmp, cores)
+            if (!native) dev.develop(minOf(cores, 6)) { x, y, w, h, px -> bmp.setPixels(px, 0, w, x, y, w, h) }
             val t1 = SystemClock.elapsedRealtime()
             val f = newFile("${base}_MAX.jpg", "image/jpeg") { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) }
             addExif(f.uri, meta)
-            Diary.log("revelado em ${t1 - t0} ms (ganho %.2f), JPEG em ${SystemClock.elapsedRealtime() - t1} ms".format(Locale.US, gain))
+            Diary.log("revelado em ${t1 - t0} ms${if (native) "" else " sem código nativo"} (ganho %.2f), JPEG em ${SystemClock.elapsedRealtime() - t1} ms".format(Locale.US, gain))
             val k = 320f / max(bmp.width, bmp.height)
             val thumb = Bitmap.createScaledBitmap(bmp, (bmp.width * k).toInt(), (bmp.height * k).toInt(), true)
             return Saved(f.uri, f.name, "image/jpeg", Size(dev.outWidth, dev.outHeight), f.bytes, thumb, "revelado do RAW")

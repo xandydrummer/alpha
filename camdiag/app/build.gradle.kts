@@ -14,7 +14,14 @@ android {
         // Cada compilação recebe um número maior; ele aparece na tela do app.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "2.0"
+
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_static" } }
     }
+
+    // Usa o NDK que já vem instalado na máquina do GitHub, em vez de baixar outro.
+    System.getenv("ANDROID_NDK_ROOT")?.let { ndkVersion = File(it).name }
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt") } }
 
     signingConfigs {
         // Chave fixa de TESTE: permite instalar uma versão por cima da outra.

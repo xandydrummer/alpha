@@ -6,6 +6,7 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.SurfaceTexture
 import android.graphics.drawable.GradientDrawable
@@ -376,7 +377,7 @@ class MainActivity : Activity(), CameraEngine.Events {
         ruler.select(dialIndex())
         torchButton.on = p.torch
         if (store.flag("tech", true)) status.text = String.format(
-            Locale.US, "%.0f qps · ajuste %s · v%s", l?.fps ?: 0f, if ((l?.delayMs ?: -1) >= 0) "${l!!.delayMs} ms" else "-", version()
+            Locale.US, "%.0f quadros/s · resposta %s · v%s", l?.fps ?: 0f, if ((l?.delayMs ?: -1) >= 0) "${l!!.delayMs} ms" else "-", version()
         )
     }
 
@@ -573,6 +574,8 @@ class MainActivity : Activity(), CameraEngine.Events {
         if (text != null) say("$text…", Look.TEXT, 15_000)
     }
 
+    override fun onTaken(thumb: Bitmap, raw: Boolean) = this.thumb.show(thumb, raw)
+
     override fun onSaved(photos: List<Saved>, tookMs: Long) {
         val text = photos.joinToString("  +  ") {
             "${if (it.isRaw) "RAW" else "JPEG"} ${Caps.megapixels(it.size)} MP, ${size(it.bytes)}"
@@ -652,9 +655,9 @@ class MainActivity : Activity(), CameraEngine.Events {
         topGap = View(this)
         topBar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            for (b in listOf(torchButton, timerButton, gridButton)) addView(b, LinearLayout.LayoutParams(0, dp(42), 1f))
-            addView(topGap, LinearLayout.LayoutParams(0, dp(42)))
-            for (b in listOf(zebraButton, peakButton, moreButton)) addView(b, LinearLayout.LayoutParams(0, dp(42), 1f))
+            for (b in listOf(torchButton, timerButton, gridButton)) addView(b, LinearLayout.LayoutParams(0, dp(40), 1f))
+            addView(topGap, LinearLayout.LayoutParams(0, dp(40)))
+            for (b in listOf(zebraButton, peakButton, moreButton)) addView(b, LinearLayout.LayoutParams(0, dp(40), 1f))
         }
         column.addView(topBar, LinearLayout.LayoutParams(MATCH, WRAP))
 
@@ -708,7 +711,7 @@ class MainActivity : Activity(), CameraEngine.Events {
         column.addView(frame, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
         // Valores
-        val values = LinearLayout(this).apply { setPadding(dp(6), dp(4), dp(6), 0) }
+        val values = LinearLayout(this).apply { setPadding(dp(6), dp(2), dp(6), 0) }
         for (d in Dial.values()) {
             val chip = TextView(this).apply {
                 gravity = Gravity.CENTER
@@ -720,7 +723,7 @@ class MainActivity : Activity(), CameraEngine.Events {
                 setOnClickListener { choose(d) }
             }
             chips[d] = chip
-            values.addView(chip, LinearLayout.LayoutParams(0, dp(42), if (d == Dial.WB) 1.25f else 1f))
+            values.addView(chip, LinearLayout.LayoutParams(0, dp(40), if (d == Dial.WB) 1.25f else 1f))
         }
         column.addView(values, LinearLayout.LayoutParams(MATCH, WRAP))
 
@@ -738,7 +741,7 @@ class MainActivity : Activity(), CameraEngine.Events {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), 0, 0, 0)
             addView(autoButton, LinearLayout.LayoutParams(dp(50), dp(28)))
-            addView(ruler, LinearLayout.LayoutParams(0, dp(46), 1f))
+            addView(ruler, LinearLayout.LayoutParams(0, dp(43), 1f))
         }, LinearLayout.LayoutParams(MATCH, WRAP))
 
         // Predefinições
@@ -746,15 +749,15 @@ class MainActivity : Activity(), CameraEngine.Events {
         column.addView(HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             addView(presetRow)
-        }, LinearLayout.LayoutParams(MATCH, dp(36)))
+        }, LinearLayout.LayoutParams(MATCH, dp(35)))
 
         // Formato
         formatRow = LinearLayout(this).apply {
             background = round(Look.CHIP, 11f)
             setPadding(dp(2), dp(2), dp(2), dp(2))
         }
-        column.addView(formatRow, LinearLayout.LayoutParams(MATCH, dp(40)).apply {
-            setMargins(dp(12), dp(4), dp(12), 0)
+        column.addView(formatRow, LinearLayout.LayoutParams(MATCH, dp(38)).apply {
+            setMargins(dp(12), dp(2), dp(12), 0)
         })
 
         // Disparo
@@ -763,9 +766,9 @@ class MainActivity : Activity(), CameraEngine.Events {
         flipButton = icon(R.drawable.ic_flip, "Trocar câmera") { flip() }
         column.addView(FrameLayout(this).apply {
             addView(thumb, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.CENTER_VERTICAL or Gravity.START).apply { leftMargin = dp(32) })
-            addView(shutter, FrameLayout.LayoutParams(dp(70), dp(70), Gravity.CENTER))
+            addView(shutter, FrameLayout.LayoutParams(dp(66), dp(66), Gravity.CENTER))
             addView(flipButton, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.CENTER_VERTICAL or Gravity.END).apply { rightMargin = dp(32) })
-        }, LinearLayout.LayoutParams(MATCH, dp(80)))
+        }, LinearLayout.LayoutParams(MATCH, dp(74)))
 
         // Aviso de permissão
         permissionPanel = LinearLayout(this).apply {
