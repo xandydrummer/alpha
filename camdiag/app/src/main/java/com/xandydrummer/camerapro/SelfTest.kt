@@ -149,6 +149,8 @@ class SelfTest(
         val high = Params(manual = true, iso = c.isoSteps[Scales.nearest(c.isoSteps, low.iso * 4)], expNs = low.expNs)
         var worst = 0f
         var seen = 0
+        val hits = ui.preview.track.hits
+        val misses = ui.preview.track.misses
         for (p in listOf(high, low, high, low)) {
             if (cancelled) return
             val start = ui.preview.lastMean
@@ -166,8 +168,7 @@ class SelfTest(
             // O primeiro ajuste sai do automático; as referências só valem entre dois manuais.
             if (seen++ > 0) worst = maxOf(worst, lo - means.min(), means.max() - hi)
         }
-        val t = ui.preview.track
-        val matched = 100 * t.hits / maxOf(1, t.hits + t.misses)
+        val matched = (ui.preview.track.hits - hits).let { 100 * it / maxOf(1, it + ui.preview.track.misses - misses) }
         line(worst < 0.10f, "troca sem piscar: desvio de ${fmt(worst * 100)}% no brilho ($matched% dos quadros casados)")
     }
 

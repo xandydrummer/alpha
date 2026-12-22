@@ -19,45 +19,68 @@ import kotlin.math.pow
 
 /** Exposição (ISO x tempo) de cada quadro da câmera, para a tela saber quanto falta compensar. */
 class ExposureTrack {
+    private val lock = Object()
     private val times = LongArray(64)
     private val values = DoubleArray(64)
     private var next = 0
     private var last = 0.0
+    private var hopeless = 0
 
-    /** Quantos quadros da tela tiveram o horário casado com o do sensor. */
+    /** Quantos quadros do modo manual tiveram o horário casado com o do sensor. */
     @Volatile var hits = 0L
         private set
     @Volatile var misses = 0L
         private set
 
     /** [done]: quadro já entregue. Só esses servem de referência quando não há casamento exato de horário. */
-    @Synchronized
-    fun put(time: Long, exposure: Double, done: Boolean) {
+    fun put(time: Long, exposure: Double, done: Boolean) = synchronized(lock) {
         if (done) last = exposure
-        for (i in times.indices) if (times[i] == time) {
-            values[i] = exposure
-            return
+        val i = find(time)
+        if (i >= 0) values[i] = exposure else {
+            times[next] = time
+            values[next] = exposure
+            next = (next + 1) % times.size
         }
-        times[next] = time
-        values[next] = exposure
-        next = (next + 1) % times.size
+        lock.notifyAll()
     }
 
-    /** Valor do quadro [time]; se ele não estiver na lista, o mais recente conhecido. */
-    @Synchronized
-    fun get(time: Long): Double {
-        for (i in times.indices) if (times[i] == time) {
+    /**
+     * Exposição do quadro [time]. A imagem pode chegar um instante antes deste dado; nesse caso espera
+     * até [waitMs], porque desenhar com a exposição errada faria a tela piscar. Sem o dado, usa a do
+     * último quadro concluído.
+     */
+    fun get(time: Long, waitMs: Long): Double = synchronized(lock) {
+        var i = find(time)
+        // Se neste aparelho os horários nunca casam, não adianta esperar.
+        if (i < 0 && hopeless < 25) {
+            val end = SystemClock.elapsedRealtime() + waitMs
+            while (i < 0) {
+                val left = end - SystemClock.elapsedRealtime()
+                if (left <= 0) break
+                lock.wait(left)
+                i = find(time)
+            }
+        }
+        if (i >= 0) {
             hits++
-            return values[i]
+            hopeless = 0
+            values[i]
+        } else {
+            misses++
+            hopeless++
+            last
         }
-        misses++
-        return last
     }
 
-    @Synchronized
-    fun clear() {
+    fun clear() = synchronized(lock) {
         times.fill(0)
         last = 0.0
+        hopeless = 0
+    }
+
+    private fun find(time: Long): Int {
+        for (i in times.indices) if (times[i] == time) return i
+        return -1
     }
 }
 
@@ -214,7 +237,7 @@ class PreviewView(context: Context) : GLSurfaceView(context), GLSurfaceView.Rend
 
         val wanted = target
         val changedAt = targetAt
-        val have = track.get(st.timestamp)
+        val have = if (wanted > 0) track.get(st.timestamp, 40) else 0.0
         val gain = if (wanted > 0 && have > 0) (wanted / have).coerceIn(1.0 / 512, 512.0) else 1.0
         lastGain = gain.toFloat()
         val k = gain.pow(1 / 2.2).toFloat()

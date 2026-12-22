@@ -547,7 +547,8 @@ class CameraEngine(private val context: Context, private val store: Store, priva
         seq++
         sentSeq = seq
         b.setTag(Tag(seq, p.manual, exposure, now()))
-        s.setRepeatingRequest(b.build(), previewCallback, cam)
+        if (Build.VERSION.SDK_INT >= 28) s.setSingleRepeatingRequest(b.build(), { it.run() }, previewCallback)
+        else s.setRepeatingRequest(b.build(), previewCallback, cam)
         lastApplyAt = now()
     }
 
@@ -609,6 +610,7 @@ class CameraEngine(private val context: Context, private val store: Store, priva
         }
     }
 
+    /** Chega direto da câmera, sem passar pela fila da thread "camera"; o trabalho maior volta para ela. */
     private val previewCallback = object : CameraCaptureSession.CaptureCallback() {
         override fun onCaptureStarted(s: CameraCaptureSession, r: CaptureRequest, time: Long, frame: Long) {
             // O começo do quadro chega antes da imagem: a tela já sabe a exposição quando for desenhá-la.
@@ -617,8 +619,12 @@ class CameraEngine(private val context: Context, private val store: Store, priva
         }
 
         override fun onCaptureCompleted(s: CameraCaptureSession, r: CaptureRequest, result: TotalCaptureResult) {
-            if (s !== session) return
             val t = now()
+            cam.post { guarded("quadro") { completed(s, r, result, t) } }
+        }
+
+        private fun completed(s: CameraCaptureSession, r: CaptureRequest, result: TotalCaptureResult, t: Long) {
+            if (s !== session) return
             lastFrameAt = t
             frames++
             framesSince++
@@ -671,7 +677,7 @@ class CameraEngine(private val context: Context, private val store: Store, priva
         }
 
         override fun onCaptureFailed(s: CameraCaptureSession, r: CaptureRequest, f: CaptureFailure) {
-            if (s === session && f.reason == CaptureFailure.REASON_ERROR) Diary.log("quadro da prévia falhou")
+            if (f.reason == CaptureFailure.REASON_ERROR) cam.post { if (s === session) Diary.log("quadro da prévia falhou") }
         }
     }
 
