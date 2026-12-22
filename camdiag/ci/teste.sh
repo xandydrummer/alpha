@@ -61,6 +61,7 @@ echo "-- RAW impossivel: tem de sobrar um JPEG"
 adb logcat -c; abrir --ei perder_raw 9 --es formato RAW; esperar "sessão pronta" 30 || erro=1; sleep 3
 toque 360 1430 1; esperar "salvo .*jpg" 90 || erro=1; sleep 2; foto raw-impossivel; diario > "$OUT/5-raw-impossivel.txt"
 grep -E "FALHA|salvo|aviso" "$OUT/5-raw-impossivel.txt"
+adb logcat -c; toque 360 1430 1; esperar "salvo .*jpg" 40 || erro=1; echo "-- segunda vez (nao pode repetir a espera inteira):"; diario | grep -E "FALHA|salvo"
 
 echo "== 4. uso baguncado: toques ao acaso"
 adb logcat -c

@@ -94,6 +94,7 @@ class CameraEngine(private val context: Context, private val store: Store, priva
     private var generation = 0
     /** Combinação em preparação (null = nenhuma). */
     private var preparing: Plan? = null
+    private var preparingSince = 0L
     private var readyAt = 0L
     private var sessionFrames = 0
     private var previewSurface: Surface? = null
@@ -107,7 +108,7 @@ class CameraEngine(private val context: Context, private val store: Store, priva
     private var badPlans = HashSet<Plan>()
 
     // Medidas da prévia
-    private class Tag(val seq: Long, val manual: Boolean, val exposure: Double, val at: Long)
+    private class Tag(val seq: Long, val manual: Boolean, val exposure: Double, val before: Double, val at: Long)
 
     private var seq = 0L
     private var seenSeq = 0L
@@ -215,7 +216,8 @@ class CameraEngine(private val context: Context, private val store: Store, priva
     fun shoot(rotation: Int) {
         val p = params
         post {
-            if (shot != null || saving >= 2) {
+            if (want == null) main.post { events.onBusy(false, null) }
+            else if (shot != null || saving >= 2) {
                 if (queue.size < 5) queue.addLast(p to rotation)
             } else {
                 begin(p, rotation, wayFor(currentFormat()))
@@ -224,7 +226,7 @@ class CameraEngine(private val context: Context, private val store: Store, priva
     }
 
     fun forgetWays() = store.prefs.edit().apply {
-        store.prefs.all.keys.filter { it.startsWith("modo_") }.forEach { remove(it) }
+        store.prefs.all.keys.filter { it.startsWith("modo_") || it.startsWith("sempre_falha_") }.forEach { remove(it) }
     }.apply()
 
     // ------------------------------------------------------------------ abrir e fechar
@@ -435,7 +437,30 @@ class CameraEngine(private val context: Context, private val store: Store, priva
         closeSession()
         val gen = generation
         preparing = p
+        preparingSince = now()
         sessionFrames = 0
+        watch()
+        try {
+            connect(p, w, d, gen)
+        } catch (t: Throwable) {
+            Diary.log("não configurou $p: $t")
+            if (gen == generation) refused(p, w)
+        }
+    }
+
+    /** O aparelho não aceita esta combinação: tenta a próxima da lista. */
+    private fun refused(p: Plan, w: Want) {
+        preparing = null
+        badPlans += p
+        val waiting = shot
+        if (waiting != null) return fail(waiting, "o aparelho recusou a combinação $p")
+        val alternative = ways(w.caps, w.format).firstOrNull { it.plan !in badPlans }?.plan
+            ?: Plan(true, null, null).takeIf { it !in badPlans }
+        if (alternative != null) cam.post { guarded("alternativa") { if (session == null && preparing == null) configure(alternative) } }
+        else main.post { events.onProblem("O aparelho recusou todas as formas de abrir a câmera.") }
+    }
+
+    private fun connect(p: Plan, w: Want, d: CameraDevice, gen: Int) {
         val outputs = ArrayList<Surface>()
         if (p.preview) {
             if (previewTexture !== w.texture || previewSurface == null) {
@@ -481,16 +506,8 @@ class CameraEngine(private val context: Context, private val store: Store, priva
 
             override fun onConfigureFailed(s: CameraCaptureSession) {
                 if (gen != generation) return
-                preparing = null
                 Diary.log("o aparelho recusou a sessão: $p")
-                badPlans += p
-                val pendingShot = shot
-                if (pendingShot != null) fail(pendingShot, "o aparelho recusou a combinação $p") else {
-                    val alternative = ways(w.caps, w.format).firstOrNull { it.plan !in badPlans }?.plan
-                        ?: Plan(true, null, null).takeIf { it !in badPlans }
-                    if (alternative != null) guarded("alternativa") { configure(alternative) }
-                    else main.post { events.onProblem("O aparelho recusou todas as formas de abrir a câmera.") }
-                }
+                refused(p, w)
             }
         }
         if (Build.VERSION.SDK_INT >= 28) {
@@ -546,7 +563,7 @@ class CameraEngine(private val context: Context, private val store: Store, priva
         }
         seq++
         sentSeq = seq
-        b.setTag(Tag(seq, p.manual, exposure, now()))
+        b.setTag(Tag(seq, p.manual, exposure, lastIso.toDouble() * lastExp, now()))
         if (Build.VERSION.SDK_INT >= 28) s.setSingleRepeatingRequest(b.build(), { it.run() }, previewCallback)
         else s.setRepeatingRequest(b.build(), previewCallback, cam)
         lastApplyAt = now()
@@ -684,12 +701,14 @@ class CameraEngine(private val context: Context, private val store: Store, priva
     /** Confere se o sensor obedeceu. Se insistir em ignorar, reinicia a prévia e, depois, a sessão. */
     private fun verify(tag: Tag, iso: Int?, exp: Long?) {
         if (iso == null || exp == null || tag.exposure <= 0) return
-        val ratio = iso.toDouble() * exp / tag.exposure
-        if (abs(ratio - 1) < 0.3) {
+        val got = iso.toDouble() * exp
+        if (abs(got / tag.exposure - 1) < 0.3) {
             ignored = 0
             if (now() - lastRescueAt > 10_000) rescues = 0
             return
         }
+        // Só conta como ignorado se continuar no valor de antes; um limite do próprio sensor não é defeito.
+        if (tag.before <= 0 || abs(got / tag.before - 1) > 0.05) return
         ignored++
         if (ignored < 12 || now() - lastRescueAt < 2500 || rescues >= 4 || shot != null) return
         ignored = 0
@@ -724,7 +743,13 @@ class CameraEngine(private val context: Context, private val store: Store, priva
         override fun run() {
             if (want == null || device == null) return
             val p = plan
-            if (session != null && p?.preview == true && shot == null) {
+            if (preparing != null && now() - preparingSince > 5000) {
+                Diary.log("a sessão não respondeu; reabrindo a câmera")
+                guarded("reabrir") {
+                    closeAll()
+                    sync()
+                }
+            } else if (session != null && p?.preview == true && shot == null) {
                 val quiet = now() - lastFrameAt
                 if (quiet > 2500) {
                     stalls++
@@ -873,7 +898,7 @@ class CameraEngine(private val context: Context, private val store: Store, priva
             }
             complete(s)
             // Com os dados em mãos, a imagem chega em seguida; se não chegar, ela se perdeu.
-            if (shot === s) armDeadline(s, 2500 + 1000L * minOf(s.index, 2) + (if (s.needJpeg) 2000 else 0) + exposureMs(s))
+            if (shot === s) armDeadline(s, 2500 + 1000L * minOf(s.index, 2) + (if (s.way.plan.full) 6000 else if (s.needJpeg) 2000 else 0) + exposureMs(s))
         }
 
         override fun onCaptureFailed(x: CameraCaptureSession, r: CaptureRequest, f: CaptureFailure) =
@@ -941,6 +966,8 @@ class CameraEngine(private val context: Context, private val store: Store, priva
         shot = null
         lastFrameAt = now()
         Diary.log("imagem recebida em ${now() - s.began} ms")
+        val hard = "sempre_falha_${caps.id}_${s.format}"
+        if (store.flag(hard, false) != s.way.rescue) store.setFlag(hard, s.way.rescue)
         if (s.index > 0 && !s.way.rescue && store.prefs.getInt(wayKey(s.format), 0) != s.index) {
             store.prefs.edit().putInt(wayKey(s.format), s.index).apply()
             Diary.log("guardado: neste aparelho ${s.format} funciona no modo ${s.index}")
@@ -961,7 +988,9 @@ class CameraEngine(private val context: Context, private val store: Store, priva
                 main.post {
                     if (saved.isNotEmpty()) events.onSaved(saved, took)
                     if (errors.isNotEmpty()) events.onProblem("Não gravou ${errors.joinToString("; ")}")
-                    else if (s.way.rescue) events.onProblem("O RAW não saiu desta vez. Salvei em JPEG para não perder a foto.")
+                    else if (s.way.rescue) events.onProblem(
+                        "${if (s.format == Format.MAX) "A resolução máxima" else "O RAW"} não saiu desta vez. Salvei em JPEG comum para não perder a foto."
+                    )
                     if (!busy) events.onBusy(false, null)
                 }
                 guarded("próxima foto") { next() }
@@ -1003,7 +1032,9 @@ class CameraEngine(private val context: Context, private val store: Store, priva
             main.post { events.onBusy(true, "Tentando de outro jeito (${s.index + 2} de ${list.size})") }
             // Sessão nova a cada tentativa: a anterior pode ter ficado presa.
             closeSession()
-            begin(s.params, s.rotation, s.index + 1, s.began, s.mean)
+            // Se da última vez nenhum jeito funcionou, vai direto ao JPEG de segurança.
+            val hopeless = list.last().rescue && store.flag("sempre_falha_${w.caps.id}_${s.format}", false)
+            begin(s.params, s.rotation, if (hopeless) list.lastIndex else s.index + 1, s.began, s.mean)
         } else {
             store.prefs.edit().remove(wayKey(s.format)).apply()
             main.post {
