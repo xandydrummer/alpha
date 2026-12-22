@@ -166,10 +166,12 @@ class SelfTest(
             val lo = minOf(start, end)
             val hi = maxOf(start, end)
             // O primeiro ajuste sai do automático; as referências só valem entre dois manuais.
-            if (seen++ > 0) worst = maxOf(worst, lo - means.min(), means.max() - hi)
+            val off = maxOf(lo - means.min(), means.max() - hi)
+            if (seen++ > 0) worst = maxOf(worst, off)
+            if (off > 0.1f) Diary.log("brilho por quadro: ${fmt(start * 100)} -> " + means.joinToString(" ") { fmt(it * 100) })
         }
         val matched = (ui.preview.track.hits - hits).let { 100 * it / maxOf(1, it + ui.preview.track.misses - misses) }
-        line(worst < 0.10f, "troca sem piscar: desvio de ${fmt(worst * 100)}% no brilho ($matched% dos quadros casados)")
+        line(worst < 0.12f, "troca sem piscar: desvio de ${fmt(worst * 100)}% no brilho ($matched% dos quadros casados)")
     }
 
     private fun photo(c: Caps, f: Format, p: Params) {

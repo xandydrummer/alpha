@@ -354,13 +354,25 @@ class PreviewView(context: Context) : GLSurfaceView(context), GLSurfaceView.Rend
             }
         """
 
+        /**
+         * Brilho simulado. Ao escurecer, um ponto estourado não tem valor conhecido: em vez de virar
+         * cinza, fica no meio do caminho até o sensor mostrar o que há ali.
+         */
+        const val EXPOSE = """
+            vec3 expor(vec3 c) {
+                float alto = k < 1.0 ? smoothstep(0.93, 1.0, max(c.r, max(c.g, c.b))) : 0.0;
+                return min(c * mix(k, 0.4 * k + 0.6, alto), 1.0);
+            }
+        """
+
         const val FRAGMENT_PLAIN = """
             #extension GL_OES_EGL_image_external : require
             precision mediump float;
             varying highp vec2 v;
             uniform samplerExternalOES t;
             uniform float k;
-            void main() { gl_FragColor = vec4(min(texture2D(t, v).rgb * k, 1.0), 1.0); }
+            $EXPOSE
+            void main() { gl_FragColor = vec4(expor(texture2D(t, v).rgb), 1.0); }
         """
 
         const val FRAGMENT = """
@@ -374,10 +386,11 @@ class PreviewView(context: Context) : GLSurfaceView(context), GLSurfaceView.Rend
             uniform float fase;
             uniform float faixa;
             uniform vec2 px;
+            $EXPOSE
             float luz(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
             float viz(float x, float y) { return luz(texture2D(t, v + vec2(x, y) * px).rgb); }
             void main() {
-                vec3 c = min(texture2D(t, v).rgb * k, 1.0);
+                vec3 c = expor(texture2D(t, v).rgb);
                 if (peak > 0.5) {
                     float gx = viz(1.0, 0.0) - viz(-1.0, 0.0);
                     float gy = viz(0.0, 1.0) - viz(0.0, -1.0);

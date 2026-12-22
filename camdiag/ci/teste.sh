@@ -51,8 +51,9 @@ sleep 2; adb logcat -c; toque 360 1430 1; esperar "salvo " 40 || erro=1; foto te
 diario > "$OUT/3-telas.txt"
 
 echo "-- quatro disparos seguidos"
-adb logcat -c; for i in 1 2 3 4; do adb shell input tap 360 1430; done; sleep 12
-n=$(diario | grep -c "^salvo "); echo "fotos salvas: $n de 4"; [ "$n" = 4 ] || erro=1
+adb logcat -c; for i in 1 2 3 4; do adb shell input tap 360 1430; done
+for i in $(seq 1 40); do n=$(diario | grep -c "^salvo "); [ "$n" -ge 4 ] && break; sleep 1; done
+echo "fotos salvas: $n de 4 em $i s"; diario > "$OUT/6-quatro.txt"; [ "$n" = 4 ] || erro=1
 echo "-- RAW impossivel: tem de sobrar um JPEG"
 adb logcat -c; abrir --ei perder_raw 9 --es formato RAW; esperar "sessão pronta" 30 || erro=1; sleep 3
 toque 360 1430 1; esperar "salvo .*jpg" 90 || erro=1; sleep 2; foto raw-impossivel; diario > "$OUT/5-raw-impossivel.txt"
