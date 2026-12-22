@@ -37,6 +37,7 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
+import android.widget.ScrollView
 import android.widget.TextView
 import java.util.Locale
 import kotlin.math.abs
@@ -74,6 +75,7 @@ class MainActivity : Activity(), CameraEngine.Events {
     private lateinit var topGap: View
     private lateinit var permissionPanel: LinearLayout
     private lateinit var testPanel: TextView
+    private lateinit var testScroll: ScrollView
     private val chips = HashMap<Dial, TextView>()
 
     private val main = Handler(Looper.getMainLooper())
@@ -85,7 +87,7 @@ class MainActivity : Activity(), CameraEngine.Events {
     var params = Params()
         private set
     private var dial = Dial.ISO
-    private var presetIndex = -1
+    private var presetIndex = 0
     private var mine: List<Params> = emptyList()
     private var texture: SurfaceTexture? = null
     private var resumed = false
@@ -114,8 +116,13 @@ class MainActivity : Activity(), CameraEngine.Events {
 
         store = Store(this)
         engine = CameraEngine(this, store, this)
-        params = store.loadParams()
+        // Abre sempre no automático: a luz de agora não é a da última foto.
+        params = Params(wb = store.loadParams().wb)
         mine = store.loadMine()
+        Caps.forceDevelop = intent.getBooleanExtra("revelar", false)
+        engine.loseRawUntil = intent.getIntExtra("perder_raw", 0)
+        Saver.breakAndroidWriter = intent.getBooleanExtra("quebrar_dng", false)
+        if (engine.loseRawUntil > 0) engine.forgetWays()
         format = runCatching { Format.valueOf(store.prefs.getString("format", "JPEG")!!) }.getOrDefault(Format.JPEG)
         sensors = getSystemService(SensorManager::class.java)
         buildUi()
@@ -458,7 +465,7 @@ class MainActivity : Activity(), CameraEngine.Events {
         for (f in c.formats) {
             val (title, detail) = when (f) {
                 Format.JPEG -> "JPEG" to "${Caps.megapixels(c.jpeg)} MP"
-                Format.MAX -> "MÁXIMA" to "${Caps.megapixels(c.maxSize!!)} MP"
+                Format.MAX -> "MÁXIMA" to "${Caps.megapixels(engine.sizeOf(c, f))} MP"
                 Format.RAW -> "RAW" to "${Caps.megapixels(c.raw!!)} MP DNG"
                 Format.RAW_JPEG -> "RAW+JPEG" to "dois arquivos"
             }
@@ -573,6 +580,7 @@ class MainActivity : Activity(), CameraEngine.Events {
         say("Salvo: $text em ${String.format(Locale.US, "%.1f", tookMs / 1000f).replace('.', ',')} s", Look.GOOD, 3500)
         val shown = photos.firstOrNull { !it.isRaw } ?: photos.first()
         thumb.show(shown.thumb ?: photos.firstNotNullOfOrNull { it.thumb }, photos.any { it.isRaw })
+        if (format == Format.MAX) buildFormats()          // o tamanho real pode ter mudado no plano B
         test?.onSaved(photos, tookMs)
     }
 
@@ -588,14 +596,14 @@ class MainActivity : Activity(), CameraEngine.Events {
 
     private fun runTest(keep: Boolean) {
         if (test != null) return
-        testPanel.visibility = View.VISIBLE
+        testScroll.visibility = View.VISIBLE
         testPanel.text = "Testando a câmera…\nDeixe o celular parado, apontado para um lugar iluminado."
         test = SelfTest(this, keep) { text, finished ->
             testPanel.text = if (finished) "$text\n\nToque aqui para compartilhar o relatório" else text
             if (finished) {
                 test = null
                 testPanel.setOnClickListener {
-                    testPanel.visibility = View.GONE
+                    testScroll.visibility = View.GONE
                     share(text)
                 }
             } else testPanel.setOnClickListener(null)
@@ -644,9 +652,9 @@ class MainActivity : Activity(), CameraEngine.Events {
         topGap = View(this)
         topBar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            for (b in listOf(torchButton, timerButton, gridButton)) addView(b, LinearLayout.LayoutParams(0, dp(44), 1f))
-            addView(topGap, LinearLayout.LayoutParams(0, dp(44)))
-            for (b in listOf(zebraButton, peakButton, moreButton)) addView(b, LinearLayout.LayoutParams(0, dp(44), 1f))
+            for (b in listOf(torchButton, timerButton, gridButton)) addView(b, LinearLayout.LayoutParams(0, dp(42), 1f))
+            addView(topGap, LinearLayout.LayoutParams(0, dp(42)))
+            for (b in listOf(zebraButton, peakButton, moreButton)) addView(b, LinearLayout.LayoutParams(0, dp(42), 1f))
         }
         column.addView(topBar, LinearLayout.LayoutParams(MATCH, WRAP))
 
@@ -670,15 +678,18 @@ class MainActivity : Activity(), CameraEngine.Events {
         testPanel = TextView(this).apply {
             textSize = 12f
             setTextColor(Look.TEXT)
-            background = round(0xE6101010.toInt(), 12f)
             setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        testScroll = ScrollView(this).apply {
+            background = round(0xE6101010.toInt(), 12f)
+            addView(testPanel)
             visibility = View.GONE
         }
         val hud = FrameLayout(this).apply {
             addView(histogram, FrameLayout.LayoutParams(dp(104), dp(52), Gravity.TOP or Gravity.START).margins(8))
             addView(status, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.END).margins(8))
             addView(banner, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).margins(12))
-            addView(testPanel, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER).margins(12))
+            addView(testScroll, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER).margins(12))
         }
         val frame = PreviewFrame(this).apply {
             addView(preview)
@@ -727,7 +738,7 @@ class MainActivity : Activity(), CameraEngine.Events {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), 0, 0, 0)
             addView(autoButton, LinearLayout.LayoutParams(dp(50), dp(28)))
-            addView(ruler, LinearLayout.LayoutParams(0, dp(48), 1f))
+            addView(ruler, LinearLayout.LayoutParams(0, dp(46), 1f))
         }, LinearLayout.LayoutParams(MATCH, WRAP))
 
         // Predefinições
@@ -754,7 +765,7 @@ class MainActivity : Activity(), CameraEngine.Events {
             addView(thumb, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.CENTER_VERTICAL or Gravity.START).apply { leftMargin = dp(32) })
             addView(shutter, FrameLayout.LayoutParams(dp(70), dp(70), Gravity.CENTER))
             addView(flipButton, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.CENTER_VERTICAL or Gravity.END).apply { rightMargin = dp(32) })
-        }, LinearLayout.LayoutParams(MATCH, dp(86)))
+        }, LinearLayout.LayoutParams(MATCH, dp(80)))
 
         // Aviso de permissão
         permissionPanel = LinearLayout(this).apply {
@@ -780,7 +791,7 @@ class MainActivity : Activity(), CameraEngine.Events {
         root.addView(permissionPanel, FrameLayout.LayoutParams(MATCH, MATCH))
 
         root.setOnApplyWindowInsetsListener { _, insets ->
-            fitCutout(insets, column)
+            fitInsets(insets, column)
             insets
         }
         setContentView(root)
@@ -790,14 +801,15 @@ class MainActivity : Activity(), CameraEngine.Events {
     }
 
     /** Recorte no meio da tela: os ícones ficam dos dois lados dele. Em outro lugar: a barra desce. */
-    private fun fitCutout(insets: WindowInsets, column: View) {
+    private fun fitInsets(insets: WindowInsets, column: View) {
         if (Build.VERSION.SDK_INT < 28) return
+        val bottom = if (Build.VERSION.SDK_INT >= 30) insets.getInsets(WindowInsets.Type.navigationBars()).bottom else 0
         val cut = insets.displayCutout
         val w = resources.displayMetrics.widthPixels
         val rects = cut?.boundingRects ?: emptyList()
         val centered = rects.isNotEmpty() && rects.all { it.left > w * 0.34f && it.right < w * 0.66f }
         topGap.layoutParams = topGap.layoutParams.apply { width = if (centered) rects.maxOf { it.width() } + dp(8) else 0 }
-        column.setPadding(0, if (centered) 0 else cut?.safeInsetTop ?: 0, 0, cut?.safeInsetBottom ?: 0)
+        column.setPadding(0, if (centered) 0 else cut?.safeInsetTop ?: 0, 0, maxOf(bottom, cut?.safeInsetBottom ?: 0))
     }
 
     private fun tapFocus(x: Float, y: Float, w: Int, h: Int) {
@@ -925,18 +937,18 @@ class MainActivity : Activity(), CameraEngine.Events {
 
     // ------------------------------------------------------------------ apoio
 
+    /** Esconde só a barra de cima; os botões de voltar e início continuam à mão. */
     private fun hideBars() {
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false)
             window.insetsController?.run {
-                hide(WindowInsets.Type.systemBars())
+                hide(WindowInsets.Type.statusBars())
                 systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             }
         } else {
             @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or
-                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
         }
     }
 

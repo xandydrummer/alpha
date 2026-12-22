@@ -66,7 +66,10 @@ class SelfTest(
         title("Câmera ${if (c.front) "frontal" else "traseira"} (${c.levelName})")
 
         val f0 = e.frames
-        line(wait(6000) { e.frames > f0 + 45 }, "prévia: ${fmt(e.lastFps)} quadros por segundo")
+        line(
+            wait(8000) { e.frames > f0 + 45 },
+            "prévia: ${fmt(e.lastFps)} quadros por segundo (desenho ${fmt(ui.preview.drawMs)} ms, ciclo ${fmt(ui.preview.cycleMs)} ms)"
+        )
 
         if (c.manualSensor) {
             // ISO com obturador rápido: tempo até a tela e até o sensor.
@@ -148,6 +151,7 @@ class SelfTest(
         val need = when (f) {
             Format.JPEG, Format.MAX -> listOf(".jpg")
             Format.RAW -> listOf(".dng")
+            // Em MÁXIMA o que importa é o tamanho: tem de sair o maior que a câmera promete.
             Format.RAW_JPEG -> listOf(".jpg", ".dng")
         }
         var ok = need.all { ext -> got.any { it.name.endsWith(ext) } }
@@ -163,6 +167,7 @@ class SelfTest(
                 (if (o.outWidth > 0) " abre ${o.outWidth}x${o.outHeight}" else " (não abre no Android)")
         }
         line(ok, "$name: $savedMs ms, $detail")
+        if (f == Format.MAX) lines += "  máxima prometida ${c.maxSize}, saiu ${got.first().size}"
         if (!keep) got.forEach { try { ui.contentResolver.delete(it.uri, null, null) } catch (t: Throwable) { } }
     }
 

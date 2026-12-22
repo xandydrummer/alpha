@@ -76,9 +76,19 @@ class Caps(val id: String, val c: CameraCharacteristics) {
         sizes?.firstOrNull { it == exact } ?: biggest(sizes)
     }
 
-    /** Resolução máxima: JPEG lento do aparelho ou, se o RAW for maior, revelado do RAW. */
-    val maxFromRaw: Boolean = raw != null && area(raw) > area(jpegHigh ?: jpeg) * 1.05
-    val maxSize: Size? = if (maxFromRaw) raw else jpegHigh
+    /**
+     * JPEG com todos os pontos do sensor (50 MP, por exemplo), sem juntar pixels vizinhos.
+     * Só existe se o fabricante liberar para outros apps.
+     */
+    val jpegFull: Size? = if (Build.VERSION.SDK_INT < 31 ||
+        !abilities.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_ULTRA_HIGH_RESOLUTION_SENSOR)
+    ) null else biggest(
+        c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP_MAXIMUM_RESOLUTION)?.getOutputSizes(ImageFormat.JPEG)
+    )?.takeIf { area(it) > area(jpeg) * 1.05 }
+
+    /** O RAW revelado no app rende uma foto maior que o JPEG da câmera. */
+    val maxFromRaw: Boolean = raw != null && (area(raw) > area(jpegHigh ?: jpeg) * 1.05 || forceDevelop)
+    val maxSize: Size? = jpegFull ?: if (maxFromRaw) raw else jpegHigh
 
     val formats: List<Format> = buildList {
         add(Format.JPEG)
@@ -123,7 +133,7 @@ class Caps(val id: String, val c: CameraCharacteristics) {
         append("foco min $minFocus  AF ${afModes.joinToString()}  AWB ${awbModes.joinToString()}\n")
         append("EV $evLimits passo $evUnit  fps $fps  de ${c.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)?.joinToString()}\n")
         append("matriz ${c.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)}  ativa ${active.width()}x${active.height()}\n")
-        append("JPEG $jpeg  JPEG alta $jpegHigh  RAW $raw  máxima $maxSize (do RAW: $maxFromRaw)\n")
+        append("JPEG $jpeg  alta $jpegHigh  completo $jpegFull  RAW $raw  máxima $maxSize (do RAW: $maxFromRaw)\n")
         val m = map
         if (m != null) {
             append("altas JPEG ${m.getHighResolutionOutputSizes(ImageFormat.JPEG)?.joinToString() ?: "-"}\n")
@@ -155,6 +165,9 @@ class Caps(val id: String, val c: CameraCharacteristics) {
     private fun ms(ns: Long) = ns / 1_000_000
 
     companion object {
+        /** Só para testes: oferece a revelação mesmo quando o RAW não é maior que o JPEG. */
+        var forceDevelop = false
+
         fun area(s: Size): Long = s.width.toLong() * s.height
 
         private fun biggest(list: Array<Size>?): Size? = list?.maxByOrNull { area(it) }

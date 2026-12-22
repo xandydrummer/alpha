@@ -100,6 +100,7 @@ class CameraEngine(private val context: Context, private val store: Store, priva
     private var jpegReader: ImageReader? = null
     private var rawReader: ImageReader? = null
     private var builder: CaptureRequest.Builder? = null
+    private var builderManual = false
     private var openFailures = 0
     private var badPlans = HashSet<Plan>()
 
@@ -357,9 +358,10 @@ class CameraEngine(private val context: Context, private val store: Store, priva
     // ------------------------------------------------------------------ sessão
 
     /** Saídas ligadas ao mesmo tempo. */
-    private data class Plan(val preview: Boolean, val jpeg: Size?, val raw: Size?) {
+    private data class Plan(val preview: Boolean, val jpeg: Size?, val raw: Size?, val full: Boolean = false) {
         override fun toString(): String = listOfNotNull(
-            if (preview) "prévia" else null, jpeg?.let { "JPEG $it" }, raw?.let { "RAW $it" }
+            if (preview) "prévia" else null, jpeg?.let { "JPEG $it${if (full) " (sensor completo)" else ""}" },
+            raw?.let { "RAW $it" }
         ).joinToString(" + ")
     }
 
@@ -391,15 +393,21 @@ class CameraEngine(private val context: Context, private val store: Store, priva
             Format.RAW -> if (c.raw == null) simple else fromRaw(false)
             Format.RAW_JPEG -> if (c.raw == null) simple else
                 listOf(Way(Plan(true, c.jpeg, c.raw)), Way(Plan(true, c.jpeg, c.raw), withPreview = true)) + fromRaw(true)
-            Format.MAX -> when {
-                c.maxFromRaw -> fromRaw(true)
-                c.jpegHigh != null -> {
-                    val high = Plan(true, c.jpegHigh, null)
-                    listOf(Way(high), Way(high, withPreview = true, pause = true)) + simple
-                }
-                else -> simple
+            Format.MAX -> {
+                val full = c.jpegFull?.let { Plan(true, it, null, full = true) }
+                val high = c.jpegHigh?.let { Plan(true, it, null) }
+                (if (full != null) listOf(Way(full), Way(full, pause = true)) else emptyList()) +
+                    (if (c.maxFromRaw) fromRaw(true) else emptyList()) +
+                    (if (high != null) listOf(Way(high), Way(high, withPreview = true, pause = true)) else emptyList()) + simple
             }
         }
+    }
+
+    /** Tamanho real que o formato rende hoje, já contando o que se aprendeu sobre o aparelho. */
+    fun sizeOf(c: Caps, f: Format): Size {
+        val list = ways(c, f)
+        val way = list[store.prefs.getInt("modo_${c.id}_$f", 0).coerceIn(0, list.size - 1)]
+        return (if (way.develop || f == Format.RAW) way.plan.raw else way.plan.jpeg) ?: c.jpeg
     }
 
     private fun wayKey(f: Format) = "modo_${want?.caps?.id}_$f"
@@ -481,9 +489,13 @@ class CameraEngine(private val context: Context, private val store: Store, priva
             }
         }
         if (Build.VERSION.SDK_INT >= 28) {
-            val config = SessionConfiguration(
-                SessionConfiguration.SESSION_REGULAR, outputs.map { OutputConfiguration(it) }, { cam.post(it) }, callback
-            )
+            val list = outputs.map { o ->
+                OutputConfiguration(o).also {
+                    if (p.full && Build.VERSION.SDK_INT >= 31 && o === jpegReader?.surface)
+                        it.addSensorPixelModeUsed(CameraMetadata.SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION)
+                }
+            }
+            val config = SessionConfiguration(SessionConfiguration.SESSION_REGULAR, list, { cam.post(it) }, callback)
             // Já entrega os ajustes iniciais: evita que a câmera se reconfigure logo no primeiro quadro.
             guarded("ajustes iniciais") {
                 val b = d.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
@@ -508,6 +520,9 @@ class CameraEngine(private val context: Context, private val store: Store, priva
         val target = previewSurface ?: return
         if (plan?.preview != true || shot?.let { it.fired && it.way.pause } == true) return
         val p = params
+        // Ao voltar para o automático, começa de um pedido limpo, sem restos do ISO e do tempo manuais.
+        if (builderManual && !p.manual) builder = null
+        builderManual = p.manual
         val b = builder ?: d.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).also {
             it.addTarget(target)
             builder = it
@@ -590,7 +605,7 @@ class CameraEngine(private val context: Context, private val store: Store, priva
         override fun onCaptureStarted(s: CameraCaptureSession, r: CaptureRequest, time: Long, frame: Long) {
             // O começo do quadro chega antes da imagem: a tela já sabe a exposição quando for desenhá-la.
             val tag = r.tag as? Tag ?: return
-            if (tag.manual) track?.put(time, tag.exposure)
+            if (tag.manual) track?.put(time, tag.exposure, false)
         }
 
         override fun onCaptureCompleted(s: CameraCaptureSession, r: CaptureRequest, result: TotalCaptureResult) {
@@ -606,7 +621,7 @@ class CameraEngine(private val context: Context, private val store: Store, priva
             if (iso != null && exp != null) {
                 lastIso = iso
                 lastExp = exp
-                if (time != null) track?.put(time, iso.toDouble() * exp)
+                if (time != null) track?.put(time, iso.toDouble() * exp, true)
             }
             val tag = r.tag as? Tag
             if (tag != null) {
@@ -780,6 +795,12 @@ class CameraEngine(private val context: Context, private val store: Store, priva
                 !s.way.plan.preview -> manual(b, lastIso, lastExp)
                 else -> automatic(b, c, s.params)
             }
+            if (s.way.plan.full && Build.VERSION.SDK_INT >= 31) {
+                b.set(CaptureRequest.SENSOR_PIXEL_MODE, CameraMetadata.SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION)
+                // As regiões de foco e luz usam outra escala neste modo; o ajuste já foi feito na prévia.
+                b.set(CaptureRequest.CONTROL_AF_REGIONS, null)
+                b.set(CaptureRequest.CONTROL_AE_REGIONS, null)
+            }
             b.set(CaptureRequest.JPEG_ORIENTATION, s.rotation)
             b.set(CaptureRequest.JPEG_QUALITY, 97.toByte())
             if (c.zsl) {
@@ -873,7 +894,9 @@ class CameraEngine(private val context: Context, private val store: Store, priva
                 val frame = RawFrame.copy(image)
                 cam.post {
                     val s = shot
-                    if (s != null && s.fired && s.needRaw && s.raw == null && reader === rawReader) {
+                    if (s != null && s.index < loseRawUntil) {
+                        frame.release()                   // falha simulada: o RAW "some" sem aviso
+                    } else if (s != null && s.fired && s.needRaw && s.raw == null && reader === rawReader) {
                         s.raw = frame
                         complete(s)
                     } else frame.release()
@@ -883,6 +906,9 @@ class CameraEngine(private val context: Context, private val store: Store, priva
             problemReading("RAW", t)
         }
     }
+
+    /** Só para testes: finge que o RAW não chega nos primeiros jeitos, para exercitar os seguintes. */
+    var loseRawUntil = 0
 
     private fun problemReading(what: String, t: Throwable) {
         cam.post { shot?.let { fail(it, "não consegui copiar o $what: ${t.message ?: t.javaClass.simpleName}") } }

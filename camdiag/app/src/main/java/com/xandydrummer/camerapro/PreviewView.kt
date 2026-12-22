@@ -24,17 +24,17 @@ class ExposureTrack {
     private var next = 0
     private var last = 0.0
 
+    /** [done]: quadro já entregue. Só esses servem de referência quando não há casamento exato de horário. */
     @Synchronized
-    fun put(time: Long, exposure: Double) {
+    fun put(time: Long, exposure: Double, done: Boolean) {
+        if (done) last = exposure
         for (i in times.indices) if (times[i] == time) {
             values[i] = exposure
-            last = exposure
             return
         }
         times[next] = time
         values[next] = exposure
         next = (next + 1) % times.size
-        last = exposure
     }
 
     /** Valor do quadro [time]; se ele não estiver na lista, o mais recente conhecido. */
@@ -83,6 +83,13 @@ class PreviewView(context: Context) : GLSurfaceView(context), GLSurfaceView.Rend
     @Volatile var framesDrawn = 0L
         private set
 
+    /** Tempo médio, em ms, para desenhar um quadro e para o ciclo completo da tela. */
+    @Volatile var drawMs = 0f
+        private set
+    @Volatile var cycleMs = 0f
+        private set
+    private var lastDrawAt = 0L
+
     var onTexture: ((SurfaceTexture) -> Unit)? = null
     var onAnalysis: ((Analysis) -> Unit)? = null
 
@@ -91,8 +98,8 @@ class PreviewView(context: Context) : GLSurfaceView(context), GLSurfaceView.Rend
     private var texture: SurfaceTexture? = null
     private var textureId = 0
     private val matrix = FloatArray(16)
-    private var screen = 0
-    private var probe = 0
+    private var screen: Program? = null
+    private var plain: Program? = null
     private var fbo = 0
     private var fboTexture = 0
     private var lastProbe = 0L
@@ -128,8 +135,8 @@ class PreviewView(context: Context) : GLSurfaceView(context), GLSurfaceView.Rend
     // ------------------------------------------------------------------ GL
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        screen = program(VERTEX, FRAGMENT)
-        probe = program(VERTEX, FRAGMENT_PROBE)
+        screen = Program(VERTEX, FRAGMENT)
+        plain = Program(VERTEX, FRAGMENT_PLAIN)
         val ids = IntArray(2)
         GLES20.glGenTextures(2, ids, 0)
         textureId = ids[0]
@@ -177,6 +184,7 @@ class PreviewView(context: Context) : GLSurfaceView(context), GLSurfaceView.Rend
 
     override fun onDrawFrame(gl: GL10?) {
         val st = texture ?: return
+        val began = SystemClock.elapsedRealtimeNanos()
         // Consome todos os quadros que chegaram: se sobrasse um na fila, a imagem ficaria atrasada para sempre.
         val n = pending.getAndSet(0)
         try {
@@ -206,39 +214,46 @@ class PreviewView(context: Context) : GLSurfaceView(context), GLSurfaceView.Rend
 
         GLES20.glViewport(0, 0, viewW, viewH)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
-        GLES20.glUseProgram(screen)
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(screen, "zebra"), if (zebra) 1f else 0f)
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(screen, "peak"), if (peaking) 1f else 0f)
-        GLES20.glUniform2f(GLES20.glGetUniformLocation(screen, "px"), 1f / bufferW, 1f / bufferH)
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(screen, "fase"), (now % 1000) / 1000f)
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(screen, "faixa"), viewW / 40f)
-        draw(screen, k)
+        val full = screen
+        if ((zebra || peaking) && full != null) {
+            GLES20.glUseProgram(full.id)
+            GLES20.glUniform1f(full.uniform("zebra"), if (zebra) 1f else 0f)
+            GLES20.glUniform1f(full.uniform("peak"), if (peaking) 1f else 0f)
+            GLES20.glUniform2f(full.uniform("px"), 1f / bufferW, 1f / bufferH)
+            GLES20.glUniform1f(full.uniform("fase"), (now % 1000) / 1000f)
+            GLES20.glUniform1f(full.uniform("faixa"), viewW / 40f)
+            draw(full, k)
+        } else draw(plain, k)
         framesDrawn++
+        val end = SystemClock.elapsedRealtimeNanos()
         if (changedAt != 0L && changedAt == targetAt) {
-            screenDelayMs = (SystemClock.elapsedRealtimeNanos() - changedAt) / 1_000_000
+            screenDelayMs = (end - changedAt) / 1_000_000
             targetAt = 0L
         }
+        drawMs += ((end - began) / 1e6f - drawMs) * 0.1f
+        if (lastDrawAt > 0 && end - lastDrawAt < 1_000_000_000L) cycleMs += ((end - lastDrawAt) / 1e6f - cycleMs) * 0.1f
+        lastDrawAt = end
     }
 
-    private fun draw(p: Int, k: Float) {
+    private fun draw(p: Program?, k: Float) {
+        if (p == null) return
+        GLES20.glUseProgram(p.id)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
-        GLES20.glUniform1i(GLES20.glGetUniformLocation(p, "t"), 0)
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(p, "k"), k)
-        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(p, "m"), 1, false, matrix, 0)
-        val a = GLES20.glGetAttribLocation(p, "pos")
-        GLES20.glEnableVertexAttribArray(a)
-        GLES20.glVertexAttribPointer(a, 2, GLES20.GL_FLOAT, false, 8, quad)
+        GLES20.glUniform1i(p.uniform("t"), 0)
+        GLES20.glUniform1f(p.uniform("k"), k)
+        GLES20.glUniformMatrix4fv(p.uniform("m"), 1, false, matrix, 0)
+        GLES20.glEnableVertexAttribArray(p.position)
+        GLES20.glVertexAttribPointer(p.position, 2, GLES20.GL_FLOAT, false, 8, quad)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-        GLES20.glDisableVertexAttribArray(a)
+        GLES20.glDisableVertexAttribArray(p.position)
     }
 
     /** Desenha uma cópia pequena e conta os tons dela: histograma sem pedir outra saída à câmera. */
     private fun measure(k: Float) {
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo)
         GLES20.glViewport(0, 0, PW, PH)
-        GLES20.glUseProgram(probe)
-        draw(probe, k)
+        draw(plain, k)
         pixels.position(0)
         GLES20.glReadPixels(0, 0, PW, PH, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixels)
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
@@ -265,24 +280,32 @@ class PreviewView(context: Context) : GLSurfaceView(context), GLSurfaceView.Rend
         main.post { onAnalysis?.invoke(result) }
     }
 
-    private fun program(vs: String, fs: String): Int {
-        val p = GLES20.glCreateProgram()
-        for ((type, code) in listOf(GLES20.GL_VERTEX_SHADER to vs, GLES20.GL_FRAGMENT_SHADER to fs)) {
-            val s = GLES20.glCreateShader(type)
-            GLES20.glShaderSource(s, code)
-            GLES20.glCompileShader(s)
-            val ok = IntArray(1)
-            GLES20.glGetShaderiv(s, GLES20.GL_COMPILE_STATUS, ok, 0)
-            if (ok[0] == 0) Diary.log("shader: ${GLES20.glGetShaderInfoLog(s)}")
-            GLES20.glAttachShader(p, s)
-        }
-        GLES20.glLinkProgram(p)
-        return p
+    /** Programa da placa de vídeo, com os endereços dos parâmetros guardados. */
+    private class Program(vs: String, fs: String) {
+        val id = build(vs, fs)
+        val position = GLES20.glGetAttribLocation(id, "pos")
+        private val places = HashMap<String, Int>()
+        fun uniform(name: String): Int = places.getOrPut(name) { GLES20.glGetUniformLocation(id, name) }
     }
 
     private companion object {
         const val PW = 96
         const val PH = 128
+
+        fun build(vs: String, fs: String): Int {
+            val p = GLES20.glCreateProgram()
+            for ((type, code) in listOf(GLES20.GL_VERTEX_SHADER to vs, GLES20.GL_FRAGMENT_SHADER to fs)) {
+                val s = GLES20.glCreateShader(type)
+                GLES20.glShaderSource(s, code)
+                GLES20.glCompileShader(s)
+                val ok = IntArray(1)
+                GLES20.glGetShaderiv(s, GLES20.GL_COMPILE_STATUS, ok, 0)
+                if (ok[0] == 0) Diary.log("shader: ${GLES20.glGetShaderInfoLog(s)}")
+                GLES20.glAttachShader(p, s)
+            }
+            GLES20.glLinkProgram(p)
+            return p
+        }
 
         const val VERTEX = """
             attribute vec2 pos;
@@ -294,7 +317,7 @@ class PreviewView(context: Context) : GLSurfaceView(context), GLSurfaceView.Rend
             }
         """
 
-        const val FRAGMENT_PROBE = """
+        const val FRAGMENT_PLAIN = """
             #extension GL_OES_EGL_image_external : require
             precision mediump float;
             varying highp vec2 v;

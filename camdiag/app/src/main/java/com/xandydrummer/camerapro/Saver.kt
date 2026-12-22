@@ -160,6 +160,7 @@ class Saver(private val context: Context) {
         var note = ""
         val f = try {
             newFile(name, DNG) { out ->
+                if (breakAndroidWriter) throw AssertionError("falha simulada")
                 DngCreator(job.caps.c, job.result).use { dng ->
                     dng.setOrientation(exifOrientation(job.rotation))
                     try {
@@ -250,17 +251,21 @@ class Saver(private val context: Context) {
             @Suppress("DEPRECATION")
             v.put(MediaStore.MediaColumns.DATA, File(dir, name).absolutePath)
         }
+        val t0 = SystemClock.elapsedRealtime()
         val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v)
             ?: throw IllegalStateException("a galeria não aceitou $name")
         try {
+            val t1 = SystemClock.elapsedRealtime()
             val out = resolver.openOutputStream(uri) ?: throw IllegalStateException("não abriu $name")
             BufferedOutputStream(out, 1 shl 20).use { write(it) }
+            val t2 = SystemClock.elapsedRealtime()
             if (Build.VERSION.SDK_INT >= 29) {
                 resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
             }
             // Confere lendo de volta: só vale como salvo o que está mesmo no armazenamento.
             val bytes = resolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: 0L
             if (bytes <= 0) throw IllegalStateException("$name ficou vazio")
+            Diary.log("arquivo $name: criar ${t1 - t0} ms, gravar ${t2 - t1} ms, publicar ${SystemClock.elapsedRealtime() - t2} ms")
             return Written(uri, name, bytes)
         } catch (t: Throwable) {
             try { resolver.delete(uri, null, null) } catch (ignored: Throwable) { }
@@ -370,6 +375,8 @@ class Saver(private val context: Context) {
     }
 
     companion object {
+        /** Só para testes: faz o gravador do Android falhar, para usar o próprio. */
+        var breakAndroidWriter = false
         const val DNG = "image/x-adobe-dng"
         const val FOLDER = "DCIM/CameraPro"
         private val XYZ_D50_TO_SRGB = doubleArrayOf(

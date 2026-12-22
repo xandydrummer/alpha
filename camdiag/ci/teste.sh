@@ -3,25 +3,52 @@
 set -uo pipefail
 APK="$1"; OUT="${2:-saida}"; PKG=com.xandydrummer.camerapro
 mkdir -p "$OUT"
+foto() { adb exec-out screencap -p > "$OUT/$1.png"; }
+toque() { adb shell input tap "$1" "$2"; sleep "${3:-1}"; }
+abrir() { adb shell am force-stop $PKG; sleep 1; adb shell am start -W -n $PKG/.MainActivity "$@" | grep -E "TotalTime|Error"; }
+diario() { adb logcat -d -s CameraPro:I | sed 's/^.*CameraPro *: //'; }
+esperar() {   # esperar <texto> <segundos>
+  for i in $(seq 1 "$2"); do diario | grep -q "$1" && return 0; adb shell pidof $PKG >/dev/null || { echo "O APP FECHOU"; return 1; }; sleep 1; done
+  echo "nao apareceu: $1"; return 1
+}
+# Tela igual a do Poco C65 (720x1600), com os tres botoes de navegacao
 adb shell wm size 720x1600; adb shell wm density 320
+adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton >/dev/null 2>&1
 adb install -r -g "$APK" || exit 1
-adb logcat -G 8M; adb logcat -c
-adb shell am start -W -n $PKG/.MainActivity
-sleep 6; adb exec-out screencap -p > "$OUT/1-inicio.png"
-adb shell am force-stop $PKG; sleep 1
-adb shell am start -W -n $PKG/.MainActivity --ez autoteste true --ez manter true
-fim=0
-for i in $(seq 1 200); do
-  sleep 2
-  [ "$i" = 4 ] && adb exec-out screencap -p > "$OUT/2-testando.png"
-  if adb logcat -d -s CameraPro:I | grep -q "AUTOTESTE FIM"; then fim=1; break; fi
-  if ! adb shell pidof $PKG >/dev/null; then echo "O APP FECHOU"; break; fi
-done
-sleep 1; adb exec-out screencap -p > "$OUT/3-fim.png"
-adb logcat -d -s CameraPro:I | sed 's/^.*CameraPro *: //' > "$OUT/diario.txt"
-adb logcat -d -b crash > "$OUT/quedas.txt"
-adb logcat -d | grep -iE "camera|DngCreator" | tail -400 > "$OUT/sistema.txt"
+adb logcat -G 16M; adb logcat -c; erro=0
+
+echo "== 1. autoteste completo"
+abrir --ez autoteste true --ez manter true --ez revelar true
+esperar "AUTOTESTE FIM" 420 || erro=1
+foto fim; diario > "$OUT/1-autoteste.txt"
 adb pull /sdcard/DCIM/CameraPro "$OUT/fotos" >/dev/null 2>&1
-grep AUTOTESTE "$OUT/diario.txt"
-[ -s "$OUT/quedas.txt" ] && head -40 "$OUT/quedas.txt"
-[ "$fim" = 1 ] && grep -q "AUTOTESTE FIM.*problemas=0" "$OUT/diario.txt"
+grep AUTOTESTE "$OUT/1-autoteste.txt"
+grep -q "AUTOTESTE FIM.*problemas=0" "$OUT/1-autoteste.txt" || erro=1
+
+echo "== 2. falhas simuladas: RAW some duas vezes e o gravador do Android quebra"
+adb logcat -c
+abrir --ei perder_raw 2 --ez quebrar_dng true
+esperar "sessão pronta" 30 || erro=1; sleep 3
+toque 360 1318 3                     # formato RAW
+toque 360 1424 1                     # disparo
+esperar "salvo .*dng" 60 || erro=1; sleep 1; foto falha-simulada
+adb logcat -c; toque 360 1424 1; esperar "salvo .*dng" 30 || erro=1     # a segunda ja deve usar o jeito certo
+diario > "$OUT/2-falhas-segunda.txt"; cat "$OUT/2-falhas-segunda.txt" | tail -12
+
+echo "== 3. telas"
+adb logcat -c; abrir; esperar "sessão pronta" 30 || erro=1; sleep 4; foto tela-auto
+toque 480 1090; foto tela-foco
+adb shell input swipe 560 1190 330 1190 600; sleep 1; foto tela-manual
+diario > "$OUT/3-telas.txt"
+
+echo "== 4. uso baguncado: toques ao acaso"
+adb logcat -c
+adb shell monkey -p $PKG --pct-touch 75 --pct-motion 15 --pct-appswitch 5 --pct-syskeys 0 --pct-majornav 5 --throttle 60 -s 7 1500 2>&1 | tail -3
+sleep 2; diario | tail -30 > "$OUT/4-aleatorio.txt"
+abrir; esperar "sessão pronta" 30 || { echo "nao voltou a abrir"; erro=1; }
+sleep 2; foto depois
+
+adb logcat -d -b crash > "$OUT/quedas.txt"
+if grep -q "Process: $PKG" "$OUT/quedas.txt"; then echo "HOUVE QUEDA"; grep -A25 "Process: $PKG" "$OUT/quedas.txt" | head -60; erro=1; fi
+echo "resultado: erro=$erro"
+exit $erro
