@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "CamDiag"
+rootProject.name = "CameraPro"
 include(":app")

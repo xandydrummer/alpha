@@ -1,0 +1,210 @@
+package com.xandydrummer.camerapro
+
+import android.graphics.BitmapFactory
+import android.os.SystemClock
+import java.util.Locale
+import kotlin.math.abs
+
+/**
+ * Testa a câmera de verdade, no aparelho: mede em quanto tempo cada ajuste aparece
+ * e tira uma foto em cada formato, conferindo se o arquivo foi gravado e abre.
+ */
+class SelfTest(
+    private val ui: MainActivity,
+    private val keep: Boolean,
+    private val show: (String, Boolean) -> Unit
+) {
+    private val lines = ArrayList<String>()
+    private var good = 0
+    private var bad = 0
+    @Volatile private var cancelled = false
+    @Volatile private var ready = false
+    @Volatile private var saved: List<Saved>? = null
+    @Volatile private var savedMs = 0L
+    @Volatile private var problem: String? = null
+
+    fun onReady() { ready = true }
+    fun onSaved(photos: List<Saved>, ms: Long) { savedMs = ms; saved = photos }
+    fun onProblem(text: String) { problem = text }
+    fun cancel() { cancelled = true }
+
+    fun start() = Thread(::run, "autoteste").start()
+
+    private fun run() {
+        val before = ui.params
+        val format = ui.format
+        val front = ui.caps?.front == true
+        try {
+            title("Teste da Câmera Pro ${ui.version()}")
+            camera()
+            if (!cancelled && ui.engine.let { true } && hasOther()) {
+                switchCamera()
+                camera()
+                if ((ui.caps?.front == true) != front) switchCamera()
+            }
+        } catch (t: Throwable) {
+            line(false, "teste interrompido: $t")
+        }
+        Exposure.limited = true
+        main { ui.pickFormat(format); ui.set(before) }
+        lines += "Resultado: $good certos, $bad com problema"
+        Diary.log("AUTOTESTE FIM certos=$good problemas=$bad")
+        if (!cancelled) main { show(lines.joinToString("\n"), true) }
+    }
+
+    private fun hasOther(): Boolean = Caps.list(ui).size > 1
+
+    private fun switchCamera() {
+        ready = false
+        main { ui.flip() }
+        wait(8000) { ready }
+    }
+
+    private fun camera() {
+        val c = ui.caps ?: return line(false, "sem câmera")
+        val e = ui.engine
+        title("Câmera ${if (c.front) "frontal" else "traseira"} (${c.levelName})")
+
+        val f0 = e.frames
+        line(wait(6000) { e.frames > f0 + 45 }, "prévia: ${fmt(e.lastFps)} quadros por segundo")
+
+        if (c.manualSensor) {
+            // ISO com obturador rápido: tempo até a tela e até o sensor.
+            val fast = c.shutterSteps[Scales.nearest(c.shutterSteps, 16_666_667L)]
+            adjust("entrar no manual", c.isoSteps.first(), fast)
+            val isos = listOf(400, 800, c.isoSteps.last(), 200).map { c.isoSteps[Scales.nearest(c.isoSteps, it)] }.distinct()
+            for (iso in isos) adjust("ISO $iso", iso, fast)
+            // Obturador lento: é aqui que as versões antigas travavam.
+            val slow = c.shutterSteps[Scales.nearest(c.shutterSteps, 250_000_000L)]
+            adjust("tempo ${Scales.shutterText(slow)}", 100, slow)
+            adjust("ISO 200 com tempo ${Scales.shutterText(slow)}", 200, slow)
+            adjust("ISO 400 com tempo ${Scales.shutterText(slow)}", 400, slow)
+            if (keep) {
+                Exposure.limited = false
+                adjust("(jeito antigo) ISO 200 com tempo ${Scales.shutterText(slow)}", 200, slow, count = false)
+                adjust("(jeito antigo) ISO 400 com tempo ${Scales.shutterText(slow)}", 400, slow, count = false)
+                Exposure.limited = true
+            }
+            // Arrastar rápido: dezenas de ajustes seguidos não podem formar fila.
+            val t0 = now()
+            for (round in 0 until 2) for (iso in c.isoSteps) {
+                set(Params(manual = true, iso = iso, expNs = fast))
+                Thread.sleep(16)
+            }
+            val dragged = now() - t0
+            val mark = now()
+            val ok = wait(5000) { e.appliedSeq >= e.sentSeq && e.lastIso == c.isoSteps.last() }
+            line(ok && now() - mark < 1500, "arrastar o ISO por $dragged ms: sensor alcançou em ${now() - mark} ms")
+        } else lines += "• sem ISO e tempo manuais nesta câmera"
+
+        set(Params())
+        wait(3000) { e.appliedSeq >= e.sentSeq && e.autoSettled }
+        Thread.sleep(300)
+        for (f in c.formats) if (!cancelled) photo(c, f, Params())
+        if (c.manualSensor && !cancelled) {
+            val iso = c.isoSteps[Scales.nearest(c.isoSteps, 200)]
+            val exp = c.shutterSteps[Scales.nearest(c.shutterSteps, 125_000_000L)]
+            photo(c, if (c.raw != null) Format.RAW else Format.JPEG, Params(manual = true, iso = iso, expNs = exp))
+        }
+        main { ui.pickFormat(Format.JPEG) }
+        set(Params())
+        Thread.sleep(600)
+    }
+
+    private fun adjust(name: String, iso: Int, exp: Long, count: Boolean = true) {
+        if (cancelled) return
+        val e = ui.engine
+        val seq = e.sentSeq
+        val t0 = now()
+        set(Params(manual = true, iso = iso, expNs = exp))
+        val expected = Exposure.forPreview(iso, exp, ui.caps!!.isoRange.upper)
+        val done = wait(9000) {
+            e.sentSeq > seq && e.appliedSeq >= e.sentSeq &&
+                abs(e.lastIso.toDouble() * e.lastExp / expected.exposure - 1) < 0.3
+        }
+        val sensor = now() - t0
+        Thread.sleep(150)
+        val text = "$name: tela ${ui.preview.screenDelayMs} ms, sensor ${if (done) "$sensor ms" else "NÃO OBEDECEU"}" +
+            " (${fmt(e.lastFps)} qps, brilho ${fmt(ui.preview.lastMean * 100)}%)"
+        if (count) line(done && sensor < 1500, text) else lines += "• $text"
+        progress()
+    }
+
+    private fun photo(c: Caps, f: Format, p: Params) {
+        main { ui.pickFormat(f) }
+        set(p)
+        Thread.sleep(500)
+        wait(3000) { ui.engine.appliedSeq >= ui.engine.sentSeq }
+        saved = null
+        problem = null
+        val name = "foto $f${if (p.manual) " ISO ${p.iso} ${Scales.shutterText(p.expNs)}" else ""}"
+        main { ui.shootNow() }
+        wait(60_000) { saved != null || problem != null }
+        val got = saved
+        if (got == null) {
+            line(false, "$name: ${problem ?: "sem resposta"}")
+            return
+        }
+        val need = when (f) {
+            Format.JPEG, Format.MAX -> listOf(".jpg")
+            Format.RAW -> listOf(".dng")
+            Format.RAW_JPEG -> listOf(".jpg", ".dng")
+        }
+        var ok = need.all { ext -> got.any { it.name.endsWith(ext) } }
+        val detail = got.joinToString(" + ") { s ->
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            try {
+                ui.contentResolver.openInputStream(s.uri)?.use { BitmapFactory.decodeStream(it, null, o) }
+            } catch (t: Throwable) {
+                Diary.log("reabrir ${s.name}: $t")
+            }
+            if (!s.isRaw && o.outWidth <= 0) ok = false
+            "${s.size.width}x${s.size.height} ${s.bytes / 1024} KB${if (s.note.isEmpty()) "" else " [${s.note}]"}" +
+                (if (o.outWidth > 0) " abre ${o.outWidth}x${o.outHeight}" else " (não abre no Android)")
+        }
+        line(ok, "$name: $savedMs ms, $detail")
+        if (!keep) got.forEach { try { ui.contentResolver.delete(it.uri, null, null) } catch (t: Throwable) { } }
+    }
+
+    // ------------------------------------------------------------------ apoio
+
+    private fun set(p: Params) = main { ui.set(p) }
+
+    private fun main(block: () -> Unit) {
+        val lock = java.util.concurrent.CountDownLatch(1)
+        ui.runOnUiThread {
+            try { block() } finally { lock.countDown() }
+        }
+        lock.await(5, java.util.concurrent.TimeUnit.SECONDS)
+    }
+
+    private inline fun wait(limit: Long, condition: () -> Boolean): Boolean {
+        val end = now() + limit
+        while (now() < end && !cancelled) {
+            if (condition()) return true
+            Thread.sleep(4)
+        }
+        return condition()
+    }
+
+    private fun title(t: String) {
+        lines += t
+        Diary.log("AUTOTESTE == $t")
+        progress()
+    }
+
+    private fun line(ok: Boolean, t: String) {
+        if (ok) good++ else bad++
+        lines += (if (ok) "✓ " else "✗ ") + t
+        Diary.log("AUTOTESTE ${if (ok) "OK" else "FALHOU"} $t")
+        progress()
+    }
+
+    private fun progress() {
+        val t = lines.takeLast(14).joinToString("\n")
+        ui.runOnUiThread { show(t, false) }
+    }
+
+    private fun fmt(v: Float) = String.format(Locale.US, "%.1f", v)
+    private fun now() = SystemClock.elapsedRealtime()
+}
